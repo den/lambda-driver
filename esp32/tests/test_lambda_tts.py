@@ -1739,6 +1739,7 @@ class LambdaTtsBuildConfig(unittest.TestCase):
         self.assertIn('CONFIG_LAMBDA_TTS_AZURE_REGION="eastasia"', overlay)
         self.assertIn('CONFIG_LAMBDA_TTS_AZURE_VOICE="zh-HK-WanLungNeural"', overlay)
         self.assertNotIn("CONFIG_LAMBDA_TTS_AZURE_KEY", overlay)
+        self.assertNotIn(".mav", overlay)
 
     def test_overlay_enables_tts_without_forcing_global_psram_stacks(self) -> None:
         overlay = parse_overlay(ROOT / "devices" / "sdkconfig.lambda-driver")
@@ -1750,15 +1751,11 @@ class LambdaTtsBuildConfig(unittest.TestCase):
             "its own worker stacks in PSRAM")
 
     def test_overlay_enables_avatar_clips_without_pack_path_or_key(self) -> None:
-        path = ROOT / "devices" / "sdkconfig.lambda-driver"
-        text = path.read_text()
-        overlay = parse_overlay(path)
+        overlay = parse_overlay(ROOT / "devices" / "sdkconfig.lambda-driver")
         self.assertEqual(overlay.get("CONFIG_MUSE_AVATAR_SYNC"), "y")
         self.assertEqual(overlay.get("CONFIG_MUSE_AVATAR_ANIMATIONS"), "y")
         self.assertNotIn("CONFIG_MUSE_AVATAR_ANIMATIONS_PACK", overlay)
         self.assertNotIn("CONFIG_LAMBDA_TTS_AZURE_KEY", overlay)
-        self.assertNotIn(".mav", text)
-        self.assertNotEqual(overlay.get("CONFIG_MUSE_STACKS_IN_PSRAM"), "y")
 
     def test_cmake_gates_sources_and_warns_on_empty_key(self) -> None:
         cmake = shutil.which("cmake")
