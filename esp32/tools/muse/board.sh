@@ -42,8 +42,10 @@
 # flashes through the board's Vibe Mode firmware with their mosaico.py: an
 # ESP-Iris System Update bundle, never esptool (devices/README.md).
 # On the Mosaico profiles a present devices/sdkconfig.lambda-driver loads last
-# in ...-lambda/; components/lambda_tts/tools/lambda_driver.sh handles it, the
-# external Azure key fragment (LAMBDA_TTS_KEY_FRAGMENT overrides
+# in ...-lambda/; tools/muse/lambda_driver.sh handles it, the personal
+# sdkconfig fragment (LAMBDA_DRIVER_FRAGMENT overrides
+# ~/.config/lambda-driver/sdkconfig.personal, empty disables), the external
+# Azure key fragment (LAMBDA_TTS_KEY_FRAGMENT overrides
 # ~/.config/lambda-driver/sdkconfig.azure_tts, empty disables) and log masking.
 set -uo pipefail
 umask 077   # build outputs, logs and images hold the SDK token: private
@@ -156,13 +158,14 @@ token_file=${MUSE_SDK_TOKEN_FRAGMENT-$HOME/.config/muse-gadgets/sdkconfig.sdk_to
 case $token_file in ""|/*) ;; *) token_file=$PWD/$token_file ;; esac
 [ -f "$token_file" ] || token_file=
 case $token_file in *";"*) echo "a ';' in $token_file would split SDKCONFIG_DEFAULTS" >&2; exit 1 ;; esac
-# Personal lambda-driver overlay/key (ADR 0001), Mosaico profiles only:
-# components/lambda_tts/tools/lambda_driver.sh resolves and validates the
-# external Azure key fragment (owner + mode 600), loads the overlay last,
-# drops a stale key from a kept sdkconfig and masks it in build output.
+# Personal lambda-driver overlay, personal sdkconfig fragment and Azure key
+# (ADR 0001), Mosaico profiles only: tools/muse/lambda_driver.sh resolves the
+# optional personal sdkconfig fragment and validates the external Azure key
+# fragment (owner + mode 600), loads the overlay last, drops a stale key from a
+# kept sdkconfig and masks it in build output.
 lambda_driver_helper=
 if [ "$profile" = esp-mosaico ]; then
-    lambda_driver_helper=$root/components/lambda_tts/tools/lambda_driver.sh
+    lambda_driver_helper=$root/tools/muse/lambda_driver.sh
     [ -f "$lambda_driver_helper" ] || { echo "lambda-driver helper not found: $lambda_driver_helper" >&2; exit 1; }
     . "$lambda_driver_helper"
     lambda_driver_resolve_key || exit 1
@@ -292,7 +295,7 @@ if [ "$cmd" = build ]; then
              { if (h) print h; h = ""; print } END { if (h) print h }' "$B/sdkconfig" > "$B/sdkconfig.tmp" &&
             mv "$B/sdkconfig.tmp" "$B/sdkconfig"
     fi
-    # Personal lambda-driver key fragment and stale-key handling (Mosaico only).
+    # Personal lambda-driver fragment, key and stale-key handling (Mosaico only).
     if [ -n "${lambda_driver_helper:-}" ]; then
         lambda_driver_prepare_build || exit 1
     fi
