@@ -16,12 +16,14 @@
 
 /* Microsoft Azure Speech provider behind muse_tts_provider_t.
  *
- * The Muse session task only calls the four non-blocking provider
- * callbacks. A dedicated worker task copies the reply text into an SSML
+ * The Muse session task only calls the four non-blocking provider callbacks.
+ * A small pool of persistent worker tasks copies each reply text into an SSML
  * request, streams the MP3 response into a bounded PSRAM ring buffer with
  * backpressure, and marks the request DONE or FAILED. A generation counter
- * invalidates older requests on start() and cancel(); stale bytes never enter
- * the ring and are never returned by read(). */
+ * invalidates older requests on start() and cancel(); workers check it before
+ * each transport stage and stale bytes never enter the ring or are returned by
+ * read(). A new request runs on another worker while an invalidated request's
+ * connect or read finishes, so it is not blocked behind that timeout. */
 
 #include <stdbool.h>
 #include <stdint.h>
@@ -33,12 +35,12 @@
 #include "esp_log.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
-#include "freertos/idf_additions.h"
 #include "freertos/task.h"
 #include "sdkconfig.h"
 
 #include "lambda_tts.h"
 #include "lambda_tts_transport.h"
+#include "muse_stack.h"
 #include "muse_tts.h"
 
 static const char *TAG = "lambda_tts";
@@ -58,6 +60,14 @@ static const char *TAG = "lambda_tts";
 #ifndef LAMBDA_TTS_HTTP_POLL_MS
 #define LAMBDA_TTS_HTTP_POLL_MS 100
 #endif
+#ifndef LAMBDA_TTS_WORKER_STACK
+#define LAMBDA_TTS_WORKER_STACK (32 * 1024)
+#endif
+
+/* Two workers let a new utterance start while an invalidated request is still
+ * winding down a blocked connect/read. Further starts wait in a single pending
+ * slot and replace the newest pending request. */
+#define LAMBDA_TTS_WORKERS 2
 
 #define AZURE_KEY CONFIG_LAMBDA_TTS_AZURE_KEY
 #define AZURE_REGION CONFIG_LAMBDA_TTS_AZURE_REGION
@@ -65,6 +75,7 @@ static const char *TAG = "lambda_tts";
 
 #define SSML_CONTENT_TYPE "application/ssml+xml"
 #define MP3_OUTPUT_FORMAT "audio-24khz-48kbitrate-mono-mp3"
+#define DEFAULT_SSML_LANG "zh-HK"
 
 /* ---- Ring buffer and request state -------------------------------------- */
 
@@ -75,7 +86,15 @@ static uint32_t s_gen, s_pending_gen;
 static char *s_pending_text;
 static bool s_pending;
 static muse_tts_state_t s_state = MUSE_TTS_IDLE;
-static TaskHandle_t s_worker;
+
+typedef struct {
+    TaskHandle_t task;
+    char *text;
+    uint32_t gen;
+    bool busy;
+} tts_worker_t;
+
+static tts_worker_t s_workers[LAMBDA_TTS_WORKERS];
 static bool s_registered;
 
 static void lock_state(void) { portENTER_CRITICAL(&s_lock); }
@@ -156,21 +175,111 @@ static void set_state_if_current(uint32_t gen, muse_tts_state_t state)
     unlock_state();
 }
 
+/* Invalidates the current request and resets the shared output state. The
+ * caller owns (and must free outside the critical section) the returned old
+ * pending text. */
+static char *invalidate_locked(void)
+{
+    s_gen++;
+    if (s_ring) {
+        ring_clear_locked();
+    }
+    s_state = MUSE_TTS_IDLE;
+    char *old_pending = s_pending_text;
+    s_pending_text = NULL;
+    s_pending = false;
+    return old_pending;
+}
+
 /* ---- Request construction ------------------------------------------------ */
 
-static void lang_from_voice(const char *voice, char out[16])
+static bool all_alpha(const char *s, size_t n)
 {
-    const char *first = strchr(voice, '-');
-    const char *second = first ? strchr(first + 1, '-') : NULL;
-    size_t first_len = first ? (size_t)(first - voice) : 0;
-    if (first && second && (first_len == 2 || first_len == 3) &&
-        (size_t)(second - first - 1) == 2 && (size_t)(second - voice) < 15) {
-        size_t n = (size_t)(second - voice);
-        memcpy(out, voice, n);
-        out[n] = '\0';
-        return;
+    for (size_t i = 0; i < n; i++) {
+        char c = s[i];
+        if (!((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z'))) {
+            return false;
+        }
     }
-    strcpy(out, "zh-HK");
+    return true;
+}
+
+static bool all_digit(const char *s, size_t n)
+{
+    for (size_t i = 0; i < n; i++) {
+        if (s[i] < '0' || s[i] > '9') {
+            return false;
+        }
+    }
+    return true;
+}
+
+/* Derives the SSML xml:lang from an Azure voice name such as
+ * zh-HK-WanLungNeural, yue-CN-XiaoMinNeural or zh-CN-liaoning-XiaobeiNeural.
+ * The BCP-47 prefix is the language subtag plus the region (or script, plus an
+ * optional region): zh-HK, yue-CN, zh-CN, or zh-Hant-HK for a script voice.
+ * The voice family name after that is not part of the language tag. Returns
+ * false if the name does not start with a valid language/region prefix. */
+static bool ssml_lang_from_voice(const char *voice, char out[16])
+{
+    if (!voice || !voice[0]) {
+        return false;
+    }
+    const char *sub[3];
+    size_t len[3];
+    int nsub = 0;
+    const char *p = voice;
+    while (*p && nsub < 3) {
+        const char *e = strchr(p, '-');
+        size_t n = e ? (size_t)(e - p) : strlen(p);
+        if (!n) {
+            return false;
+        }
+        sub[nsub] = p;
+        len[nsub] = n;
+        nsub++;
+        if (!e) {
+            break;
+        }
+        p = e + 1;
+    }
+    if (nsub < 2) {
+        return false;
+    }
+    if (!((len[0] == 2 || len[0] == 3) && all_alpha(sub[0], len[0]))) {
+        return false;
+    }
+    bool second_region = (len[1] == 2 && all_alpha(sub[1], len[1])) ||
+                         (len[1] == 3 && all_digit(sub[1], len[1]));
+    bool second_script = len[1] == 4 && all_alpha(sub[1], len[1]);
+    if (!second_region && !second_script) {
+        return false;
+    }
+    int take = 2;
+    if (second_script && nsub >= 3) {
+        bool third_region = (len[2] == 2 && all_alpha(sub[2], len[2])) ||
+                            (len[2] == 3 && all_digit(sub[2], len[2]));
+        if (third_region) {
+            take = 3;
+        }
+    }
+    size_t total = (size_t)(take - 1);
+    for (int i = 0; i < take; i++) {
+        total += len[i];
+    }
+    if (total >= 16) {
+        return false;
+    }
+    size_t at = 0;
+    for (int i = 0; i < take; i++) {
+        if (i) {
+            out[at++] = '-';
+        }
+        memcpy(out + at, sub[i], len[i]);
+        at += len[i];
+    }
+    out[at] = '\0';
+    return true;
 }
 
 static void append_escaped(char *out, size_t *at, const char *src)
@@ -213,7 +322,9 @@ static char *build_ssml(const char *text, const char *voice, size_t *out_len)
         return NULL;
     }
     char lang[16];
-    lang_from_voice(voice, lang);
+    if (!ssml_lang_from_voice(voice, lang)) {
+        memcpy(lang, DEFAULT_SSML_LANG, sizeof(DEFAULT_SSML_LANG));
+    }
     size_t at = 0;
     append_literal(out, &at, "<speak version=\"1.0\" xmlns=\"http://www.w3.org/2001/10/synthesis\" xml:lang=\"");
     append_literal(out, &at, lang);
@@ -229,38 +340,68 @@ static char *build_ssml(const char *text, const char *voice, size_t *out_len)
 
 /* ---- Worker -------------------------------------------------------------- */
 
+enum worker_fault {
+    FAULT_NONE = 0,
+    FAULT_NO_KEY,
+    FAULT_CONFIG,
+    FAULT_URL,
+    FAULT_ALLOC,
+    FAULT_BEFORE_AUDIO,
+    FAULT_HTTP_STATUS,
+    FAULT_EARLY_END,
+    FAULT_INCOMPLETE,
+    FAULT_NO_AUDIO,
+    FAULT_READ,
+    FAULT_TIMEOUT,
+    FAULT_STALL,
+};
+
+static bool worker_cancelled(void *ctx)
+{
+    uint32_t gen = *(const uint32_t *)ctx;
+    return !gen_current(gen);
+}
+
 static void worker_process(uint32_t gen, const char *text)
 {
     int64_t started_ms = now_ms();
     int64_t total_deadline_ms = started_ms + LAMBDA_TTS_HTTP_TOTAL_TIMEOUT_MS;
 
+    char *ssml = NULL;
+    lambda_tts_transport_t *tr = NULL;
+    enum worker_fault fault = FAULT_NONE;
+    bool stale = false;
+    bool ok = false;
+    int status = 0;
+    int64_t content_length = 0;
+    uint32_t cancel_gen = gen;
+
     if (!AZURE_KEY[0]) {
-        set_state_if_current(gen, MUSE_TTS_FAILED);
-        return;
+        fault = FAULT_NO_KEY;
+        goto done;
     }
     if (!AZURE_REGION[0] || !AZURE_VOICE[0]) {
-        ESP_LOGW(TAG, "Azure Speech region or voice is empty; replies stay silent");
-        set_state_if_current(gen, MUSE_TTS_FAILED);
-        return;
+        fault = FAULT_CONFIG;
+        goto done;
     }
 
     char url[192];
     int n = snprintf(url, sizeof(url), "https://%s.tts.speech.microsoft.com/cognitiveservices/v1", AZURE_REGION);
     if (n <= 0 || (size_t)n >= sizeof(url)) {
-        ESP_LOGW(TAG, "Azure Speech endpoint is too long; replies stay silent");
-        set_state_if_current(gen, MUSE_TTS_FAILED);
-        return;
+        fault = FAULT_URL;
+        goto done;
     }
     size_t ssml_len = 0;
-    char *ssml = build_ssml(text, AZURE_VOICE, &ssml_len);
+    ssml = build_ssml(text, AZURE_VOICE, &ssml_len);
     if (!ssml) {
-        ESP_LOGW(TAG, "Azure Speech request allocation failed");
-        set_state_if_current(gen, MUSE_TTS_FAILED);
-        return;
+        fault = FAULT_ALLOC;
+        goto done;
+    }
+    if (!gen_current(gen)) {
+        stale = true;
+        goto done;
     }
 
-    int status = 0;
-    int64_t content_length = 0;
     lambda_tts_transport_request_t req = {
         .url = url,
         .subscription_key = AZURE_KEY,
@@ -269,28 +410,63 @@ static void worker_process(uint32_t gen, const char *text)
         .body = ssml,
         .body_len = ssml_len,
         .timeout_ms = LAMBDA_TTS_HTTP_CONNECT_TIMEOUT_MS,
+        .is_cancelled = worker_cancelled,
+        .cancel_ctx = &cancel_gen,
         .status = &status,
         .content_length = &content_length,
     };
-    lambda_tts_transport_t *tr = lambda_tts_transport_open(&req);
+    tr = lambda_tts_transport_prepare(&req);
     if (!tr) {
-        ESP_LOGW(TAG, "Azure Speech request failed before audio");
-        heap_caps_free(ssml);
-        set_state_if_current(gen, MUSE_TTS_FAILED);
-        return;
+        fault = FAULT_BEFORE_AUDIO;
+        goto done;
+    }
+    if (!gen_current(gen)) {
+        stale = true;
+        goto done;
+    }
+    lambda_tts_transport_result_t res = lambda_tts_transport_connect(tr);
+    if (res == LAMBDA_TTS_TRANSPORT_CANCELLED || !gen_current(gen)) {
+        stale = true;
+        goto done;
+    }
+    if (res != LAMBDA_TTS_TRANSPORT_OK) {
+        fault = FAULT_BEFORE_AUDIO;
+        goto done;
+    }
+    if (!gen_current(gen)) {
+        stale = true;
+        goto done;
+    }
+    res = lambda_tts_transport_send(tr);
+    if (res == LAMBDA_TTS_TRANSPORT_CANCELLED || !gen_current(gen)) {
+        stale = true;
+        goto done;
+    }
+    if (res != LAMBDA_TTS_TRANSPORT_OK) {
+        fault = FAULT_BEFORE_AUDIO;
+        goto done;
+    }
+    if (!gen_current(gen)) {
+        stale = true;
+        goto done;
+    }
+    res = lambda_tts_transport_fetch_headers(tr);
+    if (res == LAMBDA_TTS_TRANSPORT_CANCELLED || !gen_current(gen)) {
+        stale = true;
+        goto done;
+    }
+    if (res != LAMBDA_TTS_TRANSPORT_OK) {
+        fault = FAULT_BEFORE_AUDIO;
+        goto done;
     }
     if (status != 200) {
-        ESP_LOGW(TAG, "Azure Speech returned HTTP %d", status);
-        lambda_tts_transport_close(tr);
-        heap_caps_free(ssml);
-        set_state_if_current(gen, MUSE_TTS_FAILED);
-        return;
+        fault = FAULT_HTTP_STATUS;
+        goto done;
     }
 
     uint8_t buf[1024];
     size_t received = 0;
     int64_t last_rx_ms = now_ms();
-    bool ok = false, stale = false, timed_out = false, stalled = false;
     for (;;) {
         if (!gen_current(gen)) {
             stale = true;
@@ -298,12 +474,12 @@ static void worker_process(uint32_t gen, const char *text)
         }
         int64_t now = now_ms();
         if (now - started_ms >= LAMBDA_TTS_HTTP_TOTAL_TIMEOUT_MS) {
-            timed_out = true;
+            fault = FAULT_TIMEOUT;
             break;
         }
         int64_t stall_left = LAMBDA_TTS_HTTP_STALL_TIMEOUT_MS - (now - last_rx_ms);
         if (stall_left <= 0) {
-            stalled = timed_out = true;
+            fault = FAULT_STALL;
             break;
         }
         int wait_ms = stall_left < LAMBDA_TTS_HTTP_POLL_MS ? (int)stall_left : LAMBDA_TTS_HTTP_POLL_MS;
@@ -320,7 +496,7 @@ static void worker_process(uint32_t gen, const char *text)
                 break;
             }
             if (pr == PUSH_TIMEOUT) {
-                timed_out = true;
+                fault = FAULT_TIMEOUT;
                 break;
             }
             continue;
@@ -330,50 +506,89 @@ static void worker_process(uint32_t gen, const char *text)
         }
         if (r == 0) {
             if (!lambda_tts_transport_complete(tr)) {
-                ESP_LOGW(TAG, "Azure Speech response ended early");
+                fault = FAULT_EARLY_END;
                 break;
             }
             if (content_length > 0 && (int64_t)received < content_length) {
-                ESP_LOGW(TAG, "Azure Speech response was incomplete");
+                fault = FAULT_INCOMPLETE;
                 break;
             }
             if (received == 0) {
-                ESP_LOGW(TAG, "Azure Speech returned no audio");
+                fault = FAULT_NO_AUDIO;
                 break;
             }
             ok = true;
             break;
         }
-        ESP_LOGW(TAG, "Azure Speech read failed");
+        if (!gen_current(gen)) {
+            stale = true;
+            break;
+        }
+        fault = FAULT_READ;
         break;
     }
-    lambda_tts_transport_close(tr);
+
+done:
+    if (tr) {
+        lambda_tts_transport_close(tr);
+    }
     heap_caps_free(ssml);
     if (stale) {
         return;
     }
-    if (ok) {
-        set_state_if_current(gen, MUSE_TTS_DONE);
-    } else {
-        if (timed_out) {
-            ESP_LOGW(TAG, "Azure Speech response %s", stalled ? "stalled" : "timed out");
-        }
-        set_state_if_current(gen, MUSE_TTS_FAILED);
+    switch (fault) {
+    case FAULT_NONE:
+        break;
+    case FAULT_NO_KEY:
+        break;
+    case FAULT_CONFIG:
+        ESP_LOGW(TAG, "Azure Speech region or voice is empty; replies stay silent");
+        break;
+    case FAULT_URL:
+        ESP_LOGW(TAG, "Azure Speech endpoint is too long; replies stay silent");
+        break;
+    case FAULT_ALLOC:
+        ESP_LOGW(TAG, "Azure Speech request allocation failed");
+        break;
+    case FAULT_BEFORE_AUDIO:
+        ESP_LOGW(TAG, "Azure Speech request failed before audio");
+        break;
+    case FAULT_HTTP_STATUS:
+        ESP_LOGW(TAG, "Azure Speech returned HTTP %d", status);
+        break;
+    case FAULT_EARLY_END:
+        ESP_LOGW(TAG, "Azure Speech response ended early");
+        break;
+    case FAULT_INCOMPLETE:
+        ESP_LOGW(TAG, "Azure Speech response was incomplete");
+        break;
+    case FAULT_NO_AUDIO:
+        ESP_LOGW(TAG, "Azure Speech returned no audio");
+        break;
+    case FAULT_READ:
+        ESP_LOGW(TAG, "Azure Speech read failed");
+        break;
+    case FAULT_TIMEOUT:
+        ESP_LOGW(TAG, "Azure Speech response timed out");
+        break;
+    case FAULT_STALL:
+        ESP_LOGW(TAG, "Azure Speech response stalled");
+        break;
     }
+    set_state_if_current(gen, ok ? MUSE_TTS_DONE : MUSE_TTS_FAILED);
 }
 
 static void worker_task(void *arg)
 {
-    (void)arg;
+    tts_worker_t *w = arg;
     for (;;) {
         char *text = NULL;
         uint32_t gen = 0;
         lock_state();
-        if (s_pending) {
-            text = s_pending_text;
-            gen = s_pending_gen;
-            s_pending_text = NULL;
-            s_pending = false;
+        if (w->text) {
+            text = w->text;
+            gen = w->gen;
+            w->text = NULL;   /* busy stays true while this worker processes it */
         }
         unlock_state();
         if (!text) {
@@ -382,6 +597,31 @@ static void worker_task(void *arg)
         }
         worker_process(gen, text);
         heap_caps_free(text);
+
+        char *drop = NULL;
+        bool have_next = false;
+        lock_state();
+        w->busy = false;
+        w->gen = 0;
+        if (s_pending) {
+            if (s_pending_text && s_pending_gen == s_gen) {
+                w->text = s_pending_text;
+                w->gen = s_pending_gen;
+                w->busy = true;
+                have_next = true;
+            } else {
+                drop = s_pending_text;
+            }
+            s_pending_text = NULL;
+            s_pending = false;
+        }
+        unlock_state();
+        if (drop) {
+            heap_caps_free(drop);
+        }
+        if (have_next) {
+            continue;
+        }
     }
 }
 
@@ -402,20 +642,30 @@ static bool provider_start(const char *text)
     }
 
     char *old_pending = NULL;
+    tts_worker_t *wake = NULL;
     lock_state();
-    s_gen++;
+    old_pending = invalidate_locked();
     uint32_t gen = s_gen;
-    if (s_ring) {
-        ring_clear_locked();
-    }
-    s_state = MUSE_TTS_IDLE;
-    old_pending = s_pending_text;
-    s_pending_text = NULL;
-    s_pending = false;
     if (usable) {
-        s_pending_text = copy;
-        s_pending_gen = gen;
-        s_pending = true;
+        int pick = -1;
+        for (int i = 0; i < LAMBDA_TTS_WORKERS; i++) {
+            if (s_workers[i].task && !s_workers[i].busy) {
+                pick = i;
+                break;
+            }
+        }
+        if (pick >= 0) {
+            s_workers[pick].busy = true;
+            s_workers[pick].gen = gen;
+            s_workers[pick].text = copy;
+            copy = NULL;
+            wake = &s_workers[pick];
+        } else {
+            s_pending = true;
+            s_pending_text = copy;
+            s_pending_gen = gen;
+            copy = NULL;
+        }
         s_state = MUSE_TTS_RUNNING;
     }
     unlock_state();
@@ -423,14 +673,14 @@ static bool provider_start(const char *text)
     if (old_pending) {
         heap_caps_free(old_pending);
     }
+    if (copy) {
+        heap_caps_free(copy);
+    }
     if (!usable) {
-        if (copy) {
-            heap_caps_free(copy);
-        }
         return false;
     }
-    if (s_worker) {
-        xTaskNotifyGive(s_worker);
+    if (wake) {
+        xTaskNotifyGive(wake->task);
     }
     return true;
 }
@@ -470,14 +720,7 @@ static void provider_cancel(void)
 {
     char *old_pending = NULL;
     lock_state();
-    s_gen++;
-    if (s_ring) {
-        ring_clear_locked();
-    }
-    s_state = MUSE_TTS_IDLE;
-    old_pending = s_pending_text;
-    s_pending_text = NULL;
-    s_pending = false;
+    old_pending = invalidate_locked();
     unlock_state();
     if (old_pending) {
         heap_caps_free(old_pending);
@@ -510,19 +753,27 @@ void lambda_tts_register(void)
         return;
     }
     s_ring_cap = LAMBDA_TTS_RING_BYTES;
-    BaseType_t made = xTaskCreateWithCaps(worker_task, "lambda_tts", 32 * 1024, NULL, 5, &s_worker,
-                                          MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
-    if (made != pdPASS) {
-        ESP_LOGW(TAG, "PSRAM worker stack failed; using internal RAM");
-        made = xTaskCreateWithCaps(worker_task, "lambda_tts", 32 * 1024, NULL, 5, &s_worker,
-                                   MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+    int created = 0;
+    for (int i = 0; i < LAMBDA_TTS_WORKERS; i++) {
+        TaskHandle_t task = NULL;
+        if (muse_task_create(worker_task, "lambda_tts", LAMBDA_TTS_WORKER_STACK, &s_workers[i], 5, &task,
+                             tskNO_AFFINITY) != pdPASS) {
+            break;
+        }
+        lock_state();
+        s_workers[i].task = task;
+        unlock_state();
+        created++;
     }
-    if (made != pdPASS) {
+    if (created == 0) {
         ESP_LOGE(TAG, "worker task creation failed: voice-note replies stay silent captions");
         heap_caps_free(s_ring);
         s_ring = NULL;
         s_ring_cap = 0;
         return;
+    }
+    if (created < LAMBDA_TTS_WORKERS) {
+        ESP_LOGW(TAG, "only %d of %d TTS workers started", created, LAMBDA_TTS_WORKERS);
     }
     muse_tts_set_provider(&s_provider);
 }
