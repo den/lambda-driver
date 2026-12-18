@@ -41,9 +41,9 @@
 # (IDF_EXPORT_S31) and Espressif's esp-mosaico-utils (MOSAICO_UTILS), and
 # flashes through the board's Vibe Mode firmware with their mosaico.py: an
 # ESP-Iris System Update bundle, never esptool (devices/README.md).
-# On the Mosaico profiles a present devices/sdkconfig.lambda-driver loads last
-# in ...-lambda/; tools/muse/lambda_driver.sh handles it, the personal
-# sdkconfig fragment (LAMBDA_DRIVER_FRAGMENT overrides
+# On the Mosaico profiles a present devices/sdkconfig.lambda-driver adds its
+# settings in ...-lambda/; tools/muse/lambda_driver.sh handles the tracked
+# overlay, the personal sdkconfig fragment (LAMBDA_DRIVER_FRAGMENT overrides
 # ~/.config/lambda-driver/sdkconfig.personal, empty disables), the external
 # Azure key fragment (LAMBDA_TTS_KEY_FRAGMENT overrides
 # ~/.config/lambda-driver/sdkconfig.azure_tts, empty disables) and log masking.
@@ -153,16 +153,17 @@ elif ! command -v idf.py >/dev/null 2>&1; then
 fi
 [ "$cmd" = dir ] || command -v idf.py >/dev/null 2>&1 || { echo "idf.py not found; activate ESP-IDF v6.0.3 first" >&2; exit 1; }
 # The SDK token's own file (README.md, Build; MUSE_SDK_TOKEN_FRAGMENT names
-# another, from where this runs; empty for none), added last to a build.
+# another, from where this runs; empty for none), appended after the tracked overlays.
 token_file=${MUSE_SDK_TOKEN_FRAGMENT-$HOME/.config/muse-gadgets/sdkconfig.sdk_token}
 case $token_file in ""|/*) ;; *) token_file=$PWD/$token_file ;; esac
 [ -f "$token_file" ] || token_file=
 case $token_file in *";"*) echo "a ';' in $token_file would split SDKCONFIG_DEFAULTS" >&2; exit 1 ;; esac
-# Personal lambda-driver overlay, personal sdkconfig fragment and Azure key
-# (ADR 0001), Mosaico profiles only: tools/muse/lambda_driver.sh resolves the
-# optional personal sdkconfig fragment and validates the external Azure key
-# fragment (owner + mode 600), loads the overlay last, drops a stale key from a
-# kept sdkconfig and masks it in build output.
+# Personal lambda-driver tracked overlay, personal sdkconfig fragment and
+# Azure key (ADR 0001), Mosaico profiles only: tools/muse/lambda_driver.sh
+# resolves the optional personal sdkconfig fragment and validates the external
+# Azure key fragment (owner + mode 600), appends the tracked overlay, personal
+# sdkconfig fragment and key defaults, drops a stale key from a kept sdkconfig
+# and masks it in build output.
 lambda_driver_helper=
 if [ "$profile" = esp-mosaico ]; then
     lambda_driver_helper=$root/tools/muse/lambda_driver.sh
@@ -295,7 +296,8 @@ if [ "$cmd" = build ]; then
              { if (h) print h; h = ""; print } END { if (h) print h }' "$B/sdkconfig" > "$B/sdkconfig.tmp" &&
             mv "$B/sdkconfig.tmp" "$B/sdkconfig"
     fi
-    # Personal lambda-driver fragment, key and stale-key handling (Mosaico only).
+    # Personal lambda-driver tracked overlay, personal sdkconfig fragment, key
+    # and stale-key handling (Mosaico only).
     if [ -n "${lambda_driver_helper:-}" ]; then
         lambda_driver_prepare_build || exit 1
     fi

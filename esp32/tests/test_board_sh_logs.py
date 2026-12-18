@@ -109,6 +109,17 @@ exit 1
         self.env["IDF_DEFAULTS"] = str(defaults_out)
         return defaults_out
 
+    def write_lambda_overlay(self):
+        devices = self.root / "devices"
+        devices.mkdir(exist_ok=True)
+        (devices / "sdkconfig.lambda-driver").write_text("CONFIG_LAMBDA_TTS_ENABLE=y\n")
+
+    def write_personal_fragment(self, text, path=None):
+        path = path or Path(self.tmp) / ".config" / "lambda-driver" / "sdkconfig.personal"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text)
+        return path
+
     def test_personal_overlay_loads_last_only_for_mosaico(self):
         (self.root / "devices").mkdir()
         (self.root / "devices" / "sdkconfig.lambda-driver").write_text("CONFIG_LAMBDA_TTS_ENABLE=y\n")
@@ -138,11 +149,12 @@ exit 1
         self.assertEqual(d.stdout.strip(), str(self.build))
 
     def test_personal_sdkconfig_fragment_loads_after_overlay_and_before_key(self):
-        (self.root / "devices").mkdir()
-        (self.root / "devices" / "sdkconfig.lambda-driver").write_text("CONFIG_LAMBDA_TTS_ENABLE=y\n")
-        frag = Path(self.tmp) / ".config" / "lambda-driver" / "sdkconfig.personal"
-        frag.parent.mkdir(parents=True)
-        frag.write_text('CONFIG_MUSE_AVATAR_ANIMATIONS_PACK="/packs/avatar.mav"\n')
+        self.write_lambda_overlay()
+        frag = self.write_personal_fragment(
+            'CONFIG_MUSE_AVATAR_ANIMATIONS_PACK="/packs/avatar.mav"\n')
+        token = Path(self.tmp) / ".config" / "muse-gadgets" / "sdkconfig.sdk_token"
+        token.parent.mkdir(parents=True)
+        token.write_text('CONFIG_GADGET_SDK_TOKEN="test-sdk-token"\n')
         key = Path(self.tmp) / ".config" / "lambda-driver" / "sdkconfig.azure_tts"
         key.write_text('CONFIG_LAMBDA_TTS_AZURE_KEY="AZUREtestKEY' + "E" * 60 + '"\n')
         key.chmod(0o600)
@@ -151,22 +163,44 @@ exit 1
         p = self.board_sh("build", "mosaico")
         self.assertEqual(p.returncode, 1, p.stdout + p.stderr)
         defaults = defaults_out.read_text().strip().split(";")
-        self.assertEqual(defaults[-3:], ["devices/sdkconfig.lambda-driver", str(frag), str(key)])
+        self.assertEqual(defaults[-4:], ["devices/sdkconfig.lambda-driver", str(token), str(frag), str(key)])
         self.assertIn(f">> personal sdkconfig fragment from {frag}", p.stdout)
         self.assertIn(f">> Azure TTS key from {key}", p.stdout)
 
+    def test_personal_sdkconfig_fragment_semicolon_rejected_before_idf_runs(self):
+        self.write_lambda_overlay()
+        marker = Path(self.tmp, "idf-ran")
+        self.write_idf(f"""#!/bin/sh
+: > "{marker}"
+echo "should not run"
+exit 0
+""")
+        personal = Path(self.tmp, "personal;fragment")
+        personal.write_text('CONFIG_MUSE_AVATAR_ANIMATIONS_PACK="/packs/avatar.mav"\n')
+        key = Path(self.tmp, "key;fragment")
+        key.write_text('CONFIG_LAMBDA_TTS_AZURE_KEY="AZUREtestKEY' + "F" * 60 + '"\n')
+        key.chmod(0o600)
+        for name, path in (("LAMBDA_DRIVER_FRAGMENT", personal), ("LAMBDA_TTS_KEY_FRAGMENT", key)):
+            with self.subTest(name=name):
+                if marker.exists():
+                    marker.unlink()
+                p = self.board_sh("build", "mosaico", env={**self.env, name: str(path)})
+                self.assertNotEqual(p.returncode, 0, p.stdout + p.stderr)
+                out = p.stdout + p.stderr
+                self.assertIn(f"a ';' in {path} would split SDKCONFIG_DEFAULTS", out)
+                self.assertFalse(marker.exists(), "idf.py must not run with a semicolon in a fragment path")
+
     def test_personal_sdkconfig_fragment_override_disable_and_non_mosaico(self):
-        (self.root / "devices").mkdir()
-        (self.root / "devices" / "sdkconfig.lambda-driver").write_text("CONFIG_LAMBDA_TTS_ENABLE=y\n")
-        default_frag = Path(self.tmp) / ".config" / "lambda-driver" / "sdkconfig.personal"
-        default_frag.parent.mkdir(parents=True)
-        default_frag.write_text('CONFIG_MUSE_AVATAR_ANIMATIONS_PACK="/default/avatar.mav"\n')
+        self.write_lambda_overlay()
+        default_frag = self.write_personal_fragment(
+            'CONFIG_MUSE_AVATAR_ANIMATIONS_PACK="/default/avatar.mav"\n')
         defaults_out = self.write_defaults_capture_idf()
 
         # LAMBDA_DRIVER_FRAGMENT overrides the default; a relative path is read
         # from the caller's working directory.
-        custom = Path(self.tmp) / "custom-personal"
-        custom.write_text('CONFIG_MUSE_AVATAR_ANIMATIONS_PACK="/custom/avatar.mav"\n')
+        custom = self.write_personal_fragment(
+            'CONFIG_MUSE_AVATAR_ANIMATIONS_PACK="/custom/avatar.mav"\n',
+            Path(self.tmp) / "custom-personal")
         env = {**self.env, "LAMBDA_DRIVER_FRAGMENT": "custom-personal"}
         p = self.board_sh("build", "mosaico", env=env)
         self.assertEqual(p.returncode, 1, p.stdout + p.stderr)
