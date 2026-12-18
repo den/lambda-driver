@@ -29,3 +29,19 @@ _Avoid_: speech backend, voice engine
 Comparing candidate Cantonese voices by synthesizing the same fixed Cantonese
 test set and judging the results before choosing a default voice.
 _Avoid_: voice test, sample run
+
+**Avatar clip pack**:
+A bounded set of validated H.264 clips (`idle`, `waking`, `working`, and
+other named motions) played on the home avatar, stored as a `.mav` pack.
+_Avoid_: animation file, avatar video
+
+**Built-in avatar clip pack**:
+An **avatar clip pack** embedded in firmware instead of installed on the
+device filesystem. It is not bound to a stored avatar identity and plays for
+the current personal avatar until firmware is rebuilt with a new pack.
+_Avoid_: preview pack
+
+**Personal sdkconfig fragment**:
+A file of Kconfig assignments kept outside git and loaded after the tracked
+overlays for one machine's settings, such as the avatar clip pack path.
+_Avoid_: personal build fragment, local overlay
