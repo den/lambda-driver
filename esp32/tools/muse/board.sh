@@ -42,8 +42,9 @@
 # flashes through the board's Vibe Mode firmware with their mosaico.py: an
 # ESP-Iris System Update bundle, never esptool (devices/README.md).
 # On the Mosaico profiles a present devices/sdkconfig.lambda-driver adds its
-# settings in ...-lambda/; tools/muse/lambda_driver.sh handles the tracked
-# overlay, the personal sdkconfig fragment (LAMBDA_DRIVER_FRAGMENT overrides
+# settings in ...-lambda/; the Personal build module
+# (tools/muse/lambda_driver.sh) handles the tracked overlay, the Personal
+# sdkconfig fragment (LAMBDA_DRIVER_FRAGMENT overrides
 # ~/.config/lambda-driver/sdkconfig.personal, empty disables), the external
 # Azure key fragment (LAMBDA_TTS_KEY_FRAGMENT overrides
 # ~/.config/lambda-driver/sdkconfig.azure_tts, empty disables) and log masking.
@@ -158,18 +159,17 @@ token_file=${MUSE_SDK_TOKEN_FRAGMENT-$HOME/.config/muse-gadgets/sdkconfig.sdk_to
 case $token_file in ""|/*) ;; *) token_file=$PWD/$token_file ;; esac
 [ -f "$token_file" ] || token_file=
 case $token_file in *";"*) echo "a ';' in $token_file would split SDKCONFIG_DEFAULTS" >&2; exit 1 ;; esac
-# Personal lambda-driver tracked overlay, personal sdkconfig fragment and
-# Azure key (ADR 0001), Mosaico profiles only: tools/muse/lambda_driver.sh
-# resolves the optional personal sdkconfig fragment and validates the external
-# Azure key fragment (owner + mode 600), appends the tracked overlay, personal
-# sdkconfig fragment and key defaults, drops a stale key from a kept sdkconfig
-# and masks it in build output.
+# Personal build module (tools/muse/lambda_driver.sh) for Mosaico profiles
+# only: preflight resolves the Personal sdkconfig fragment and validates the
+# external Azure key fragment (owner + mode 600), overlay appends the tracked
+# overlay, prepare appends the fragment and key defaults and repairs a kept
+# sdkconfig, and the streaming mask entry masks key and token in build output.
 lambda_driver_helper=
 if [ "$profile" = esp-mosaico ]; then
     lambda_driver_helper=$root/tools/muse/lambda_driver.sh
     [ -f "$lambda_driver_helper" ] || { echo "lambda-driver helper not found: $lambda_driver_helper" >&2; exit 1; }
     . "$lambda_driver_helper"
-    lambda_driver_resolve_key || exit 1
+    lambda_driver_phase preflight "$PWD" || exit 1
 fi
 cd "$root"
 if [ -n "${extra:-}" ]; then
@@ -220,7 +220,7 @@ if [ -n "${MUSE_POWER_TEST:-}" ]; then
     B=$B-power-test; defaults="$defaults;devices/sdkconfig.muse-$power_profile-power-test"
 fi
 if [ -n "${lambda_driver_helper:-}" ]; then
-    lambda_driver_overlay
+    lambda_driver_phase overlay "$root" B defaults
 fi
 # In the build directory, which only you can write: a fixed name in a shared /tmp
 # could be a link someone planted, and the redirect would overwrite its target.
@@ -272,7 +272,7 @@ mosaico_bundle() {
 # Masks the SDK token (and, on Mosaico, the Azure key) in idf.py's output.
 mask_output() {
     if [ -n "${lambda_driver_helper:-}" ]; then
-        lambda_driver_mask_output
+        lambda_driver_mask_stream
     else
         sed -E 's/mgst_[A-Za-z0-9_-]{6,}/mgst_<masked>/g'
     fi
@@ -296,17 +296,17 @@ if [ "$cmd" = build ]; then
              { if (h) print h; h = ""; print } END { if (h) print h }' "$B/sdkconfig" > "$B/sdkconfig.tmp" &&
             mv "$B/sdkconfig.tmp" "$B/sdkconfig"
     fi
-    # Personal lambda-driver tracked overlay, personal sdkconfig fragment, key
-    # and stale-key handling (Mosaico only).
+    # Personal build module prepare: Personal sdkconfig fragment, key and
+    # stale-value repair (Mosaico only).
     if [ -n "${lambda_driver_helper:-}" ]; then
-        lambda_driver_prepare_build || exit 1
+        lambda_driver_phase prepare "$B" defaults || exit 1
     fi
     # The log (and the lines printed from it) has any token and key masked.
     idf.py ${preview:-} -B $B -DIDF_TARGET=$target ${iris:-} -DSDKCONFIG=$B/sdkconfig \
         -DSDKCONFIG_DEFAULTS="$defaults" \
         build 2>&1 | mask_output > "$log"; rc=${PIPESTATUS[0]}
     if [ -n "${lambda_driver_helper:-}" ]; then
-        lambda_driver_cleanup_build
+        lambda_driver_phase cleanup "$B"
     fi
     [ $rc -eq 0 ] && [ -n "${iris:-}" ] && { mosaico_fits && mosaico_bundle || rc=1; }
     # BLE builds that take updates over BLE (MCUmgr SMP): the same image in an
