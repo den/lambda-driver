@@ -17,7 +17,6 @@ menu "Lambda TTS"
     config LAMBDA_TTS_ENABLE
         bool "Speak Muse voice-note replies through Azure Speech"
         depends on MUSE_ENABLED && MUSE_VOICE_SESSION
-        depends on MUSE_STACKS_IN_PSRAM
         default n
         help
             Registers a text-to-speech provider that sends each Muse
@@ -25,9 +24,11 @@ menu "Lambda TTS"
             Speech over direct HTTPS and streams the returned 24 kHz
             48 kbps mono MP3 through the existing reply decoder. Off by
             default; personal builds load devices/sdkconfig.lambda-driver.
-            Requires PSRAM task stacks (CONFIG_MUSE_STACKS_IN_PSRAM): its two
-            persistent 32 KB workers would otherwise consume internal RAM
-            and starve I2S DMA and the Muse session.
+            Its two persistent 32 KB worker tasks allocate their stacks
+            directly in PSRAM without enabling the global
+            CONFIG_MUSE_STACKS_IN_PSRAM option, which moves unrelated tasks
+            to PSRAM on the Mosaico. If PSRAM task creation fails, replies
+            stay silent captions rather than consume internal RAM.
 
     if LAMBDA_TTS_ENABLE
 

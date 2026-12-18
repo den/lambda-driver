@@ -35,12 +35,12 @@
 #include "esp_log.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
+#include "freertos/idf_additions.h"
 #include "freertos/task.h"
 #include "sdkconfig.h"
 
 #include "lambda_tts.h"
 #include "lambda_tts_transport.h"
-#include "muse_stack.h"
 #include "muse_tts.h"
 
 static const char *TAG = "lambda_tts";
@@ -756,8 +756,19 @@ void lambda_tts_register(void)
     int created = 0;
     for (int i = 0; i < LAMBDA_TTS_WORKERS; i++) {
         TaskHandle_t task = NULL;
-        if (muse_task_create(worker_task, "lambda_tts", LAMBDA_TTS_WORKER_STACK, &s_workers[i], 5, &task,
-                             tskNO_AFFINITY) != pdPASS) {
+        /* Allocate the worker stacks directly in PSRAM instead of using
+         * muse_task_create(). muse_task_create() keeps stacks in internal RAM
+         * unless the global CONFIG_MUSE_STACKS_IN_PSRAM option is enabled, and
+         * enabling that option moves unrelated Mosaico boot/session tasks to
+         * PSRAM and crash-loops the board. Two 32 KB internal stacks starve
+         * I2S DMA and the Muse session, so there is no internal-RAM fallback:
+         * if PSRAM task creation fails, clean up and leave replies text-only.
+         * These workers do TLS/HTTP/crypto and never map flash, which is safe
+         * for a PSRAM stack; this also works when a board enables
+         * CONFIG_MUSE_STACKS_IN_PSRAM globally. */
+        if (xTaskCreatePinnedToCoreWithCaps(worker_task, "lambda_tts", LAMBDA_TTS_WORKER_STACK, &s_workers[i], 5,
+                                            &task, tskNO_AFFINITY,
+                                            MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT) != pdPASS) {
             break;
         }
         lock_state();
@@ -765,15 +776,22 @@ void lambda_tts_register(void)
         unlock_state();
         created++;
     }
-    if (created == 0) {
+    if (created < LAMBDA_TTS_WORKERS) {
         ESP_LOGE(TAG, "worker task creation failed: voice-note replies stay silent captions");
+        for (int i = 0; i < LAMBDA_TTS_WORKERS; i++) {
+            TaskHandle_t task = NULL;
+            lock_state();
+            task = s_workers[i].task;
+            s_workers[i].task = NULL;
+            unlock_state();
+            if (task) {
+                vTaskDeleteWithCaps(task);
+            }
+        }
         heap_caps_free(s_ring);
         s_ring = NULL;
         s_ring_cap = 0;
         return;
-    }
-    if (created < LAMBDA_TTS_WORKERS) {
-        ESP_LOGW(TAG, "only %d of %d TTS workers started", created, LAMBDA_TTS_WORKERS);
     }
     muse_tts_set_provider(&s_provider);
 }
