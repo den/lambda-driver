@@ -18,7 +18,9 @@
 #
 # The Azure Speech subscription key is NOT here: it lives outside git in
 # ~/.config/lambda-driver/sdkconfig.azure_tts (mode 600), which board.sh
-# appends after its own file and masks in build output and logs.
+# appends after its own file and masks in build output and logs. Other
+# personal build-only settings, such as the avatar clip pack path, live
+# outside git in ~/.config/lambda-driver/sdkconfig.personal.
 #
 # Do not enable the global CONFIG_MUSE_STACKS_IN_PSRAM option here: it moves
 # unrelated Mosaico boot and session tasks to PSRAM and crash-loops this
@@ -26,3 +28,9 @@
 CONFIG_LAMBDA_TTS_ENABLE=y
 CONFIG_LAMBDA_TTS_AZURE_REGION="eastasia"
 CONFIG_LAMBDA_TTS_AZURE_VOICE="zh-HK-WanLungNeural"
+
+# Animated home-avatar clips. The unbound clip pack itself is supplied from
+# ~/.config/lambda-driver/sdkconfig.personal (CONFIG_MUSE_AVATAR_ANIMATIONS_PACK)
+# so neither the binary nor the local path is tracked.
+CONFIG_MUSE_AVATAR_SYNC=y
+CONFIG_MUSE_AVATAR_ANIMATIONS=y

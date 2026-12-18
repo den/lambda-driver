@@ -52,10 +52,8 @@ class BoardShLogs(unittest.TestCase):
         self.root = Path(self.tmp, "esp32")
         (self.root / "tools" / "muse").mkdir(parents=True)
         shutil.copyfile(ROOT / "tools" / "muse" / "board.sh", self.root / "tools" / "muse" / "board.sh")
-        helper = ROOT / "components" / "lambda_tts" / "tools" / "lambda_driver.sh"
-        helper_dst = self.root / "components" / "lambda_tts" / "tools" / "lambda_driver.sh"
-        helper_dst.parent.mkdir(parents=True)
-        shutil.copyfile(helper, helper_dst)
+        helper = ROOT / "tools" / "muse" / "lambda_driver.sh"
+        shutil.copyfile(helper, self.root / "tools" / "muse" / "lambda_driver.sh")
         self.mosaico_utils = Path(self.tmp, "mosaico-utils")
         (self.mosaico_utils / "ESP-Iris" / "components" / "esp_iris").mkdir(parents=True)
         bin_dir = Path(self.tmp, "bin")
@@ -97,6 +95,20 @@ class BoardShLogs(unittest.TestCase):
         p.write_text(text)
         p.chmod(0o755)
 
+    def write_defaults_capture_idf(self):
+        self.write_idf("""#!/bin/sh
+for a in "$@"; do
+  case $a in
+    -DSDKCONFIG_DEFAULTS=*) printf '%s\\n' "${a#-DSDKCONFIG_DEFAULTS=}" > "$IDF_DEFAULTS" ;;
+  esac
+done
+echo "fake idf.py $*"
+exit 1
+""")
+        defaults_out = Path(self.tmp, "defaults.txt")
+        self.env["IDF_DEFAULTS"] = str(defaults_out)
+        return defaults_out
+
     def test_personal_overlay_loads_last_only_for_mosaico(self):
         (self.root / "devices").mkdir()
         (self.root / "devices" / "sdkconfig.lambda-driver").write_text("CONFIG_LAMBDA_TTS_ENABLE=y\n")
@@ -124,6 +136,64 @@ class BoardShLogs(unittest.TestCase):
         d = self.board_sh("dir", "s3")
         self.assertEqual(d.returncode, 0, d.stderr)
         self.assertEqual(d.stdout.strip(), str(self.build))
+
+    def test_personal_sdkconfig_fragment_loads_after_overlay_and_before_key(self):
+        (self.root / "devices").mkdir()
+        (self.root / "devices" / "sdkconfig.lambda-driver").write_text("CONFIG_LAMBDA_TTS_ENABLE=y\n")
+        frag = Path(self.tmp) / ".config" / "lambda-driver" / "sdkconfig.personal"
+        frag.parent.mkdir(parents=True)
+        frag.write_text('CONFIG_MUSE_AVATAR_ANIMATIONS_PACK="/packs/avatar.mav"\n')
+        key = Path(self.tmp) / ".config" / "lambda-driver" / "sdkconfig.azure_tts"
+        key.write_text('CONFIG_LAMBDA_TTS_AZURE_KEY="AZUREtestKEY' + "E" * 60 + '"\n')
+        key.chmod(0o600)
+        defaults_out = self.write_defaults_capture_idf()
+
+        p = self.board_sh("build", "mosaico")
+        self.assertEqual(p.returncode, 1, p.stdout + p.stderr)
+        defaults = defaults_out.read_text().strip().split(";")
+        self.assertEqual(defaults[-3:], ["devices/sdkconfig.lambda-driver", str(frag), str(key)])
+        self.assertIn(f">> personal sdkconfig fragment from {frag}", p.stdout)
+        self.assertIn(f">> Azure TTS key from {key}", p.stdout)
+
+    def test_personal_sdkconfig_fragment_override_disable_and_non_mosaico(self):
+        (self.root / "devices").mkdir()
+        (self.root / "devices" / "sdkconfig.lambda-driver").write_text("CONFIG_LAMBDA_TTS_ENABLE=y\n")
+        default_frag = Path(self.tmp) / ".config" / "lambda-driver" / "sdkconfig.personal"
+        default_frag.parent.mkdir(parents=True)
+        default_frag.write_text('CONFIG_MUSE_AVATAR_ANIMATIONS_PACK="/default/avatar.mav"\n')
+        defaults_out = self.write_defaults_capture_idf()
+
+        # LAMBDA_DRIVER_FRAGMENT overrides the default; a relative path is read
+        # from the caller's working directory.
+        custom = Path(self.tmp) / "custom-personal"
+        custom.write_text('CONFIG_MUSE_AVATAR_ANIMATIONS_PACK="/custom/avatar.mav"\n')
+        env = {**self.env, "LAMBDA_DRIVER_FRAGMENT": "custom-personal"}
+        p = self.board_sh("build", "mosaico", env=env)
+        self.assertEqual(p.returncode, 1, p.stdout + p.stderr)
+        defaults = defaults_out.read_text().strip().split(";")
+        self.assertEqual(defaults[-2], "devices/sdkconfig.lambda-driver")
+        self.assertEqual(os.path.realpath(defaults[-1]), os.path.realpath(custom))
+        self.assertNotIn(str(default_frag), defaults)
+        source = [ln for ln in p.stdout.splitlines()
+                  if ln.startswith(">> personal sdkconfig fragment from ")][0]
+        self.assertEqual(os.path.realpath(source.split(" from ", 1)[1]), os.path.realpath(custom))
+
+        # An empty override disables the personal sdkconfig fragment.
+        defaults_out.unlink()
+        p = self.board_sh("build", "mosaico", env={**self.env, "LAMBDA_DRIVER_FRAGMENT": ""})
+        self.assertEqual(p.returncode, 1, p.stdout + p.stderr)
+        defaults = defaults_out.read_text().strip().split(";")
+        self.assertEqual(defaults[-1], "devices/sdkconfig.lambda-driver")
+        self.assertNotIn("personal sdkconfig fragment", p.stdout)
+
+        # Non-Mosaico builds ignore the personal sdkconfig fragment.
+        defaults_out.unlink()
+        p = self.board_sh("build", "s3")
+        self.assertEqual(p.returncode, 1, p.stdout + p.stderr)
+        defaults = defaults_out.read_text().strip().split(";")
+        self.assertNotIn(str(default_frag), defaults)
+        self.assertNotIn("personal sdkconfig fragment", p.stdout)
+        self.assertNotIn("personal sdkconfig fragment", (self.build / "muse_build.log").read_text())
 
     def test_key_fragment_permissions_checked_before_loading(self):
         key = "AZUREtestKEY" + "C" * 60
