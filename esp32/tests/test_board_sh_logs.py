@@ -120,6 +120,26 @@ exit 1
         path.write_text(text)
         return path
 
+    def write_sdkconfig_snapshot_idf(self):
+        self.write_idf("""#!/bin/sh
+for a in "$@"; do
+  case $a in
+    -DSDKCONFIG_DEFAULTS=*) printf '%s\\n' "${a#-DSDKCONFIG_DEFAULTS=}" > "$IDF_DEFAULTS" ;;
+    -DSDKCONFIG=*) cfg=${a#-DSDKCONFIG=} ;;
+  esac
+done
+if [ -n "$cfg" ] && [ -f "$cfg" ]; then cp "$cfg" "$IDF_SEEN"; else : > "$IDF_SEEN"; fi
+echo "fake idf.py $*"
+exit 1
+""")
+        defaults_out = Path(self.tmp, "defaults.txt")
+        seen_out = Path(self.tmp, "sdkconfig.seen")
+        self.env.update({"IDF_DEFAULTS": str(defaults_out), "IDF_SEEN": str(seen_out)})
+        return defaults_out, seen_out
+
+    def personal_state(self):
+        return self.mosaico_build / ".lambda_driver_personal_symbols"
+
     def test_personal_overlay_loads_last_only_for_mosaico(self):
         (self.root / "devices").mkdir()
         (self.root / "devices" / "sdkconfig.lambda-driver").write_text("CONFIG_LAMBDA_TTS_ENABLE=y\n")
@@ -228,6 +248,95 @@ exit 0
         self.assertNotIn(str(default_frag), defaults)
         self.assertNotIn("personal sdkconfig fragment", p.stdout)
         self.assertNotIn("personal sdkconfig fragment", (self.build / "muse_build.log").read_text())
+
+    def test_personal_fragment_changed_value_replaces_kept_sdkconfig_value(self):
+        frag = self.write_personal_fragment(
+            'CONFIG_MUSE_AVATAR_ANIMATIONS_PACK="/new/avatar.mav"\n')
+        defaults_out, seen_out = self.write_sdkconfig_snapshot_idf()
+        self.mosaico_build.mkdir()
+        cfg = self.mosaico_build / "sdkconfig"
+        cfg.write_text(
+            '# default:\nCONFIG_MUSE_AVATAR_ANIMATIONS_PACK="/old/avatar.mav"\n'
+            '# unrelated comment\nCONFIG_MUSE_BENCH=y\n'
+            '# default:\nCONFIG_LAMBDA_TTS_AZURE_REGION="eastasia"\n')
+
+        p = self.board_sh("build", "mosaico")
+        self.assertEqual(p.returncode, 1, p.stdout + p.stderr)
+        expected = ('# unrelated comment\nCONFIG_MUSE_BENCH=y\n'
+                    '# default:\nCONFIG_LAMBDA_TTS_AZURE_REGION="eastasia"\n')
+        self.assertEqual(seen_out.read_text(), expected)
+        self.assertEqual(cfg.read_text(), expected)
+        self.assertEqual(defaults_out.read_text().strip().split(";")[-1], str(frag))
+        state = self.personal_state()
+        self.assertEqual(state.read_text(), "CONFIG_MUSE_AVATAR_ANIMATIONS_PACK\n")
+        self.assertEqual(stat.S_IMODE(state.stat().st_mode), 0o600)
+
+    def test_personal_fragment_removed_key_and_previous_symbols_drop_from_sdkconfig(self):
+        frag = self.write_personal_fragment(
+            'CONFIG_MUSE_AVATAR_ANIMATIONS_PACK="/a.mav"\n'
+            'CONFIG_MUSE_AVATAR_SYNC=n\n')
+        _, seen_out = self.write_sdkconfig_snapshot_idf()
+        self.mosaico_build.mkdir()
+        cfg = self.mosaico_build / "sdkconfig"
+
+        p = self.board_sh("build", "mosaico")
+        self.assertEqual(p.returncode, 1, p.stdout + p.stderr)
+        self.assertEqual(self.personal_state().read_text(),
+                         "CONFIG_MUSE_AVATAR_ANIMATIONS_PACK\nCONFIG_MUSE_AVATAR_SYNC\n")
+        cfg.write_text('# default:\nCONFIG_MUSE_AVATAR_ANIMATIONS_PACK="/a.mav"\n'
+                       '# default:\nCONFIG_MUSE_AVATAR_SYNC=y\n'
+                       '# keep me\nCONFIG_MUSE_BENCH=y\n')
+
+        # Removing a key from the fragment drops it and the current key from a
+        # kept generated sdkconfig; unrelated settings stay.
+        frag.write_text('CONFIG_MUSE_AVATAR_ANIMATIONS_PACK="/b.mav"\n')
+        p = self.board_sh("build", "mosaico")
+        self.assertEqual(p.returncode, 1, p.stdout + p.stderr)
+        expected = '# keep me\nCONFIG_MUSE_BENCH=y\n'
+        self.assertEqual(seen_out.read_text(), expected)
+        self.assertEqual(cfg.read_text(), expected)
+        self.assertEqual(self.personal_state().read_text(),
+                         "CONFIG_MUSE_AVATAR_ANIMATIONS_PACK\n")
+
+    def test_personal_fragment_removed_clears_contributed_keys_and_state(self):
+        frag = self.write_personal_fragment(
+            'CONFIG_MUSE_AVATAR_ANIMATIONS_PACK="/a.mav"\n'
+            'CONFIG_MUSE_AVATAR_SYNC=n\n')
+        defaults_out, seen_out = self.write_sdkconfig_snapshot_idf()
+        self.mosaico_build.mkdir()
+        cfg = self.mosaico_build / "sdkconfig"
+
+        p = self.board_sh("build", "mosaico")
+        self.assertEqual(p.returncode, 1, p.stdout + p.stderr)
+        cfg.write_text('# default:\nCONFIG_MUSE_AVATAR_ANIMATIONS_PACK="/a.mav"\n'
+                       '# default:\nCONFIG_MUSE_AVATAR_SYNC=y\n'
+                       '# unrelated comment\nCONFIG_MUSE_BENCH=y\n')
+
+        frag.unlink()
+        p = self.board_sh("build", "mosaico")
+        self.assertEqual(p.returncode, 1, p.stdout + p.stderr)
+        expected = '# unrelated comment\nCONFIG_MUSE_BENCH=y\n'
+        self.assertEqual(seen_out.read_text(), expected)
+        self.assertEqual(cfg.read_text(), expected)
+        self.assertNotIn(str(frag), defaults_out.read_text())
+        self.assertFalse(self.personal_state().exists())
+        self.assertNotIn(">> personal sdkconfig fragment", p.stdout)
+
+    def test_personal_fragment_state_records_only_deduplicated_symbol_names(self):
+        frag = self.write_personal_fragment(
+            '# comment CONFIG_NOT_TRACKED=y\n'
+            '\n'
+            'not an assignment CONFIG_ALSO_NOT=y\n'
+            'CONFIG_MUSE_AVATAR_ANIMATIONS_PACK="/secret/path/avatar.mav"\n'
+            'CONFIG_MUSE_AVATAR_ANIMATIONS_PACK="/other.mav"\n'
+            'CONFIG_MUSE_AVATAR_SYNC=y\n')
+        defaults_out, _ = self.write_sdkconfig_snapshot_idf()
+
+        p = self.board_sh("build", "mosaico")
+        self.assertEqual(p.returncode, 1, p.stdout + p.stderr)
+        self.assertEqual(self.personal_state().read_text().splitlines(),
+                         ["CONFIG_MUSE_AVATAR_ANIMATIONS_PACK", "CONFIG_MUSE_AVATAR_SYNC"])
+        self.assertEqual(defaults_out.read_text().strip().split(";")[-1], str(frag))
 
     def test_key_fragment_permissions_checked_before_loading(self):
         key = "AZUREtestKEY" + "C" * 60
