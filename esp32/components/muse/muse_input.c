@@ -2220,12 +2220,15 @@ static bool console_command(char *line, bool whole)
         return true;
     }
 #endif
+#if CONFIG_LAMBDA_TTS_ENABLE
     /* mp3test: bench word over ESP-Iris for the speaker check before TTS
-     * acceptance; decodes the embedded test_reply.mp3 through the reply path. */
+     * acceptance; decodes the embedded test_reply.mp3 through the reply path.
+     * Personal TTS builds only, so other builds keep upstream's words. */
     if (whole && !strcmp(line, "mp3test")) {
         muse_voice_request_mp3test();
         return true;
     }
+#endif
     /* noise.x25519: Noise's X25519 checked against RFC 7748 and timed
      * (components/noise_core, X25519Selftest.cpp), on its own task, never
      * the console's: a diagnostic, it sends nothing. */
@@ -3236,8 +3239,10 @@ static bool console_command(char *line, bool whole)
  * a pending Muse Link setup as the talk button would (answering
  * "@pair.confirm confirmed" or "none"; "@pair.pending" says one is waiting),
  * "face=" shows a face (see set_face), "wake" prints the wake word state,
- * "wake.on" and "wake.off" toggle listening, and "chat=" sends a typed message
- * to Muse (see chat_line and tools/muse/chat.py).
+ * "wake.on" and "wake.off" toggle listening, "mp3test" plays the same built-in
+ * MP3 through the reply decoder (ESP-Iris bench speaker check; only builds
+ * with CONFIG_LAMBDA_TTS_ENABLE), and "chat=" sends a typed message to Muse
+ * (see chat_line and tools/muse/chat.py).
  */
 static void serial_task(void *arg)
 {
