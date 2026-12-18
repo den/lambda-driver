@@ -3,12 +3,12 @@
 A Mosaico build needs settings and files that belong to one machine: the
 Azure Speech key from ADR 0001 and paths such as the avatar clip pack. Those
 values cannot be committed, and upstream `tools/muse/board.sh` only needs one
-hook to load them. The fork keeps that work in a personal build module beside
-`board.sh`. The module loads the tracked personal overlay, an optional
-personal sdkconfig fragment, and the Azure key fragment, then masks secrets in
-build output. Keeping the module beside the caller makes its ownership clear;
-in upstream `tools/muse/board.sh` the hook code changes only the helper path
-literal, and comments are updated.
+hook to load them. The fork keeps that work in the **Personal build module**
+beside `board.sh`. The module owns the tracked personal overlay, an optional
+**Personal sdkconfig fragment**, the Azure key fragment, and output masking.
+Keeping the module beside the caller makes its ownership clear; the hook in
+upstream `tools/muse/board.sh` stays within the existing call sites and adds
+no new hooks.
 
 ## Considered Options
 
@@ -22,6 +22,65 @@ literal, and comments are updated.
   stale-key repair, and masking are simpler in one module. ADR 0001's key path,
   owner and mode checks, and masking stay unchanged.
 
+## Interface
+
+The module exposes a phase entry and a streaming mask entry. The phase entry
+takes the phase name and the build context that phase needs: the build
+directory, project root, current defaults, and caller directory. Call order
+and state live inside the module. It owns the fragment paths, validation
+results, recorded symbol names, and temporary mask files instead of sharing
+the caller's globals.
+
+- `preflight` resolves the fragment paths from the caller directory, rejects a
+  semicolon, treats a missing personal fragment as disabled, and validates the
+  Azure key owner and mode 600. Any failure stops the build before `idf.py`
+  runs.
+- `overlay` checks for the tracked personal overlay. When it exists, this
+  selects the `-lambda` build directory and appends the overlay to defaults
+  after the board overlays.
+- `prepare` appends the personal sdkconfig fragment and then the Azure key
+  fragment to defaults and prints their source lines. It also repairs stale
+  values and writes the current fragment state.
+- `cleanup` removes the temporary mask files and is safe to call more than
+  once.
+
+The mask entry stays a filter over the build command's output. It masks SDK
+tokens and the Azure key value, including an old key read from the temporary
+file when the key fragment has disappeared.
+
+The module keeps its filename and the `LAMBDA_DRIVER_FRAGMENT` and
+`LAMBDA_TTS_KEY_FRAGMENT` override names. The old exported function names are
+removed without compatibility aliases, so the caller and module have one
+interface.
+
+## Personal sdkconfig fragment lifecycle
+
+The personal sdkconfig fragment is not secret. It gets path normalization
+from the caller directory, semicolon rejection, a missing-file disable, and
+existence checks only. It has no owner or mode restrictions.
+
+Only Kconfig symbol names from assignment lines in the current fragment
+count. Blank lines, comments, and non-assignment text are ignored. The module
+reads symbol names recorded by the previous build from a private state file
+in the build directory and combines them with the current fragment's symbols.
+Before configure runs, it drops those symbols and any preceding `# default:`
+marker from a kept generated `sdkconfig`, while preserving unrelated settings
+and comments. This reapplies current defaults for both changed values and
+removed keys. The module can share the removal step with the Azure key repair,
+whose behavior stays unchanged.
+
+After the repair, the module writes the current fragment's deduplicated symbol
+names to the state file. If the fragment contributes no symbols, it removes
+the state file. The state records symbol names only, never values or secrets,
+so it is safe inside the ignored build directory.
+
+A build directory with no state file cannot know the symbols of a fragment
+that was removed before the state file existed. Current fragment symbols still
+apply on that first run. To close this first-run gap for an old build
+directory, delete its generated `sdkconfig` once or start from a clean build
+directory. After the first run, the recorded symbol list handles later changes
+and removals.
+
 ## Consequences
 
 - The avatar clip pack path lives in
@@ -30,21 +89,9 @@ literal, and comments are updated.
   repository and is embedded in firmware, so images built with it contain the
   personal avatar. Clearing the avatar, unpairing, or a factory reset does not
   remove it.
-- The personal sdkconfig fragment is loaded after the tracked overlays during
-  build preparation. It is not secret, so it has no owner or mode check. A
-  changed or removed fragment does not repair a value already kept in a build
-  directory's generated `sdkconfig`; delete that file after changing it.
 - The built-in avatar clip pack is unbound from any stored avatar identity. It
   keeps playing its clips after a daily avatar update until the pack and
   firmware are rebuilt. Mosaico has no runtime pack installation path.
-- The helper filename, function names, and `LAMBDA_DRIVER_FRAGMENT` keep their
-  current names. Renaming them would touch more upstream lines and break
-  existing local configuration.
-
-## Follow-up
-
-- Deepen the helper interface behind one explicit personal-build entry point
-  instead of the current sourced functions and shared globals.
-- Give the personal sdkconfig fragment the same validation and stale-value
-  repair as the Azure key fragment, so changing or removing it updates a kept
-  build directory's generated `sdkconfig`.
+- Changing or removing settings in the personal sdkconfig fragment updates a
+  kept build directory's generated `sdkconfig` on the next build, with the
+  first-run gap described above.
