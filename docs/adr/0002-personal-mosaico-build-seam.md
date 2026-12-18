@@ -6,8 +6,9 @@ values cannot be committed, and upstream `tools/muse/board.sh` only needs one
 hook to load them. The fork keeps that work in a personal build module beside
 `board.sh`. The module loads the tracked personal overlay, an optional
 personal sdkconfig fragment, and the Azure key fragment, then masks secrets in
-build output. Keeping the module beside the caller makes its ownership clear
-and changes only the helper path in the upstream script.
+build output. Keeping the module beside the caller makes its ownership clear;
+in upstream `tools/muse/board.sh` the hook code changes only the helper path
+literal, and comments are updated.
 
 ## Considered Options
 
@@ -39,3 +40,11 @@ and changes only the helper path in the upstream script.
 - The helper filename, function names, and `LAMBDA_DRIVER_FRAGMENT` keep their
   current names. Renaming them would touch more upstream lines and break
   existing local configuration.
+
+## Follow-up
+
+- Deepen the helper interface behind one explicit personal-build entry point
+  instead of the current sourced functions and shared globals.
+- Give the personal sdkconfig fragment the same validation and stale-value
+  repair as the Azure key fragment, so changing or removing it updates a kept
+  build directory's generated `sdkconfig`.

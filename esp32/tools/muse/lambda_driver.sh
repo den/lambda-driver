@@ -13,30 +13,37 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-# Personal lambda-driver build overlay/fragment/key handling for
-# tools/muse/board.sh. Sourced only for the esp-mosaico profile. The functions
-# use and update board.sh's key_file, personal_fragment, B, defaults and
-# mask_key_tmp variables:
+# Personal lambda-driver build tracked overlay, personal sdkconfig fragment
+# and Azure key handling for tools/muse/board.sh. Sourced only for the
+# esp-mosaico profile. The functions use and update board.sh's key_file,
+# personal_fragment, B, defaults and mask_key_tmp variables:
 #   lambda_driver_resolve_key   resolve + validate the external Azure key file
 #                               and optional personal sdkconfig fragment
-#   lambda_driver_overlay       add devices/sdkconfig.lambda-driver last
-#   lambda_driver_prepare_build add the personal sdkconfig fragment and key,
-#                               drop a stale key
+#   lambda_driver_overlay       append devices/sdkconfig.lambda-driver
+#   lambda_driver_prepare_build append the personal sdkconfig fragment and
+#                               key, drop a stale key
 #   lambda_driver_cleanup_build remove the temporary stale-key mask file
 #   lambda_driver_mask_output   mask the key value and SDK tokens in logs
+
+# Normalizes a fragment path relative to the caller's directory and rejects a
+# semicolon, which would split SDKCONFIG_DEFAULTS.
+_lambda_driver_normalize_fragment_path() {
+    local path=$1
+    case $path in ""|/*) ;; *) path=$PWD/$path ;; esac
+    case $path in *";"*) echo "a ';' in $path would split SDKCONFIG_DEFAULTS" >&2; return 1 ;; esac
+    printf '%s\n' "$path"
+}
 
 lambda_driver_resolve_key() {
     # Optional personal sdkconfig fragment outside git, e.g. the avatar clip
     # pack path (CONFIG_MUSE_AVATAR_ANIMATIONS_PACK). LAMBDA_DRIVER_FRAGMENT
     # names another file; empty disables it.
-    personal_fragment=${LAMBDA_DRIVER_FRAGMENT-$HOME/.config/lambda-driver/sdkconfig.personal}
-    case $personal_fragment in ""|/*) ;; *) personal_fragment=$PWD/$personal_fragment ;; esac
-    case $personal_fragment in *";"*) echo "a ';' in $personal_fragment would split SDKCONFIG_DEFAULTS" >&2; return 1 ;; esac
+    personal_fragment=$(_lambda_driver_normalize_fragment_path \
+        "${LAMBDA_DRIVER_FRAGMENT-$HOME/.config/lambda-driver/sdkconfig.personal}") || return 1
     [ -f "$personal_fragment" ] || personal_fragment=
-    key_file=${LAMBDA_TTS_KEY_FRAGMENT-$HOME/.config/lambda-driver/sdkconfig.azure_tts}
-    case $key_file in ""|/*) ;; *) key_file=$PWD/$key_file ;; esac
+    key_file=$(_lambda_driver_normalize_fragment_path \
+        "${LAMBDA_TTS_KEY_FRAGMENT-$HOME/.config/lambda-driver/sdkconfig.azure_tts}") || return 1
     [ -f "$key_file" ] || { key_file=; return 0; }
-    case $key_file in *";"*) echo "a ';' in $key_file would split SDKCONFIG_DEFAULTS" >&2; return 1 ;; esac
     local uid owner mode stat_fields
     uid=$(id -u)
     stat_fields=$(stat -c '%u %a' "$key_file" 2>/dev/null || stat -f '%u %Lp' "$key_file" 2>/dev/null)
