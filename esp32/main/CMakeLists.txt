@@ -103,6 +103,7 @@ set(GADGET_REQUIRES
     efuse
     muse
     muse_gadget_ble
+    lambda_tts
     muse_image_id
     # WebAssembly apps (CONFIG_MUSE_WASM_APPS); without them it builds nothing.
     muse_apps
