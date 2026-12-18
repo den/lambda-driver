@@ -52,23 +52,37 @@ class BoardShLogs(unittest.TestCase):
         self.root = Path(self.tmp, "esp32")
         (self.root / "tools" / "muse").mkdir(parents=True)
         shutil.copyfile(ROOT / "tools" / "muse" / "board.sh", self.root / "tools" / "muse" / "board.sh")
+        helper = ROOT / "components" / "lambda_tts" / "tools" / "lambda_driver.sh"
+        helper_dst = self.root / "components" / "lambda_tts" / "tools" / "lambda_driver.sh"
+        helper_dst.parent.mkdir(parents=True)
+        shutil.copyfile(helper, helper_dst)
+        self.mosaico_utils = Path(self.tmp, "mosaico-utils")
+        (self.mosaico_utils / "ESP-Iris" / "components" / "esp_iris").mkdir(parents=True)
         bin_dir = Path(self.tmp, "bin")
         bin_dir.mkdir()
         for name, text in (("idf.py", FAKE_IDF), ("python", FAKE_PYTHON), ("python3", FAKE_PYTHON3)):
             (bin_dir / name).write_text(text)
             (bin_dir / name).chmod(0o755)
         self.bin_dir = bin_dir
-        self.env = {"PATH": f"{bin_dir}:{os.environ['PATH']}", "HOME": self.tmp}
+        self.env = {"PATH": f"{bin_dir}:{os.environ['PATH']}", "HOME": self.tmp,
+                    "MOSAICO_UTILS": str(self.mosaico_utils), "IDF_EXPORT_S31": "/dev/null"}
         self.build = self.root / "build-muse-waveshare-s3-175c"
+        self.mosaico_build = self.root / "build-muse-esp-mosaico"
+        self.mosaico_overlay_build = self.root / "build-muse-esp-mosaico-lambda"
 
-    def board_sh(self, *args):
+    def board_sh(self, *args, env=None):
         return subprocess.run(["bash", str(self.root / "tools" / "muse" / "board.sh"), *args], cwd=self.tmp,
-                              env=self.env, capture_output=True, text=True)
+                              env=self.env if env is None else env, capture_output=True, text=True)
 
     def assertPrivateLog(self, path, text):
         self.assertTrue(path.is_file(), path)
         self.assertEqual(stat.S_IMODE(path.stat().st_mode), 0o600)
         self.assertIn(text, path.read_text())
+
+    def defaults_from_log(self, log):
+        text = log.read_text()
+        line = [ln for ln in text.splitlines() if "-DSDKCONFIG_DEFAULTS=" in ln][0]
+        return line.split("-DSDKCONFIG_DEFAULTS=", 1)[1].split()[0].split(";")
 
     def test_a_build_logs_in_its_build_directory(self):
         p = self.board_sh("build", "s3")
@@ -83,22 +97,111 @@ class BoardShLogs(unittest.TestCase):
         p.write_text(text)
         p.chmod(0o755)
 
-    def test_personal_overlay_loads_last_with_its_own_build_suffix(self):
+    def test_personal_overlay_loads_last_only_for_mosaico(self):
         (self.root / "devices").mkdir()
         (self.root / "devices" / "sdkconfig.lambda-driver").write_text("CONFIG_LAMBDA_TTS_ENABLE=y\n")
+
+        p = self.board_sh("build", "mosaico")
+        self.assertEqual(p.returncode, 1, p.stdout + p.stderr)
+        log = self.mosaico_overlay_build / "muse_build.log"
+        self.assertTrue(log.is_file(), log)
+        self.assertIn("devices/sdkconfig.lambda-driver", log.read_text())
+        self.assertEqual(self.defaults_from_log(log)[-1], "devices/sdkconfig.lambda-driver")
+        d = self.board_sh("dir", "mosaico")
+        self.assertEqual(d.returncode, 0, d.stderr)
+        self.assertEqual(d.stdout.strip(), str(self.mosaico_overlay_build))
+        d = self.board_sh("dir", "mosaico-video")
+        self.assertEqual(d.returncode, 0, d.stderr)
+        self.assertEqual(d.stdout.strip(), str(self.root / "build-muse-esp-mosaico-ble-lambda"))
+
+        # A non-Mosaico board ignores the personal overlay (and its own build directory).
         p = self.board_sh("build", "s3")
         self.assertEqual(p.returncode, 1, p.stdout + p.stderr)
-        log = self.root / "build-muse-waveshare-s3-175c-lambda" / "muse_build.log"
+        log = self.build / "muse_build.log"
         self.assertTrue(log.is_file(), log)
-        text = log.read_text()
-        self.assertIn("devices/sdkconfig.lambda-driver", text)
-        # The overlay is the last -DSDKCONFIG_DEFAULTS entry.
-        line = [ln for ln in text.splitlines() if "-DSDKCONFIG_DEFAULTS=" in ln][0]
-        defaults = line.split("-DSDKCONFIG_DEFAULTS=", 1)[1].split()[0]
-        self.assertEqual(defaults.split(";")[-1], "devices/sdkconfig.lambda-driver")
+        self.assertNotIn("devices/sdkconfig.lambda-driver", self.defaults_from_log(log))
+        self.assertNotIn("devices/sdkconfig.lambda-driver", log.read_text())
         d = self.board_sh("dir", "s3")
         self.assertEqual(d.returncode, 0, d.stderr)
-        self.assertEqual(d.stdout.strip(), str(self.root / "build-muse-waveshare-s3-175c-lambda"))
+        self.assertEqual(d.stdout.strip(), str(self.build))
+
+    def test_key_fragment_permissions_checked_before_loading(self):
+        key = "AZUREtestKEY" + "C" * 60
+        (self.root / "devices").mkdir()
+        (self.root / "devices" / "sdkconfig.lambda-driver").write_text("CONFIG_LAMBDA_TTS_ENABLE=y\n")
+        frag = Path(self.tmp) / ".config" / "lambda-driver" / "sdkconfig.azure_tts"
+        frag.parent.mkdir(parents=True)
+        frag.write_text(f'CONFIG_LAMBDA_TTS_AZURE_KEY="{key}"\n')
+
+        # A 600 fragment owned by the current user loads normally.
+        frag.chmod(0o600)
+        p = self.board_sh("build", "mosaico")
+        self.assertEqual(p.returncode, 1, p.stdout + p.stderr)
+        log = self.mosaico_overlay_build / "muse_build.log"
+        self.assertEqual(self.defaults_from_log(log)[-1], str(frag))
+        self.assertNotIn(key, p.stdout + p.stderr + log.read_text())
+
+        # Loose permissions fail clearly before idf.py runs, without printing the key.
+        for mode in (0o644, 0o600 | 0o040):
+            with self.subTest(mode=oct(mode)):
+                frag.chmod(mode)
+                marker = Path(self.tmp, "idf-ran")
+                self.write_idf(f"""#!/bin/sh
+: > "{marker}"
+echo "should not run"
+exit 0
+""")
+                p = self.board_sh("build", "mosaico")
+                self.assertNotEqual(p.returncode, 0, p.stdout + p.stderr)
+                out = p.stdout + p.stderr
+                self.assertIn(str(frag), out)
+                self.assertIn("mode 600", out)
+                self.assertNotIn(key, out)
+                self.assertFalse(marker.exists(), "idf.py must not run with an unsafe key file")
+
+        # Another owner is rejected too (a stand-in id reports a different uid).
+        fake_id = self.bin_dir / "id"
+        fake_id.write_text("#!/bin/sh\necho 999999\n")
+        fake_id.chmod(0o755)
+        self.addCleanup(fake_id.unlink)
+        frag.chmod(0o600)
+        p = self.board_sh("build", "mosaico")
+        self.assertNotEqual(p.returncode, 0, p.stdout + p.stderr)
+        out = p.stdout + p.stderr
+        self.assertIn("owned by the current user", out)
+        self.assertNotIn(key, out)
+
+    def test_non_mosaico_ignores_key_fragment_and_is_unaffected(self):
+        key = "AZUREtestKEY" + "D" * 60
+        (self.root / "devices").mkdir()
+        (self.root / "devices" / "sdkconfig.lambda-driver").write_text("CONFIG_LAMBDA_TTS_ENABLE=y\n")
+        frag = Path(self.tmp) / ".config" / "lambda-driver" / "sdkconfig.azure_tts"
+        frag.parent.mkdir(parents=True)
+        frag.write_text(f'CONFIG_LAMBDA_TTS_AZURE_KEY="{key}"\n')
+        frag.chmod(0o644)   # even a loose fragment is irrelevant to non-Mosaico builds
+        self.write_idf("""#!/bin/sh
+for a in "$@"; do
+  case $a in
+    -DSDKCONFIG_DEFAULTS=*) printf '%s\\n' "${a#-DSDKCONFIG_DEFAULTS=}" > "$IDF_DEFAULTS" ;;
+  esac
+done
+echo "fake idf.py $*"
+exit 1
+""")
+        defaults_out = Path(self.tmp, "defaults.txt")
+        self.env.update({"IDF_DEFAULTS": str(defaults_out)})
+        self.build.mkdir()
+        cfg = self.build / "sdkconfig"
+        kept = f'CONFIG_LAMBDA_TTS_AZURE_KEY="{key}"\nCONFIG_MUSE_BENCH=y\n'
+        cfg.write_text(kept)
+        p = self.board_sh("build", "s3")
+        self.assertEqual(p.returncode, 1, p.stdout + p.stderr)
+        defaults = defaults_out.read_text().strip().split(";")
+        self.assertNotIn("devices/sdkconfig.lambda-driver", defaults)
+        self.assertNotIn(str(frag), defaults)
+        self.assertEqual(cfg.read_text(), kept)
+        self.assertNotIn(key, p.stdout + p.stderr)
+        self.assertFalse((self.root / "build-muse-esp-mosaico-lambda").exists())
 
     def test_key_fragment_masks_in_output_and_log_and_drops_stale_config(self):
         key1 = "AZUREtestKEY" + "A" * 60
@@ -126,13 +229,13 @@ exit 1
         defaults_out = Path(self.tmp, "defaults.txt")
         seen_out = Path(self.tmp, "seen.txt")
         self.env.update({"IDF_DEFAULTS": str(defaults_out), "IDF_SEEN": str(seen_out), "IDF_KEY": key1})
-        self.build.mkdir()
-        cfg = self.build / "sdkconfig"
+        self.mosaico_build.mkdir()
+        cfg = self.mosaico_build / "sdkconfig"
         cfg.write_text('# default:\nCONFIG_LAMBDA_TTS_AZURE_KEY="' + "OLD" * 20 + '"\n'
                        '# default:\nCONFIG_LAMBDA_TTS_AZURE_KEY_WARN=y\nCONFIG_MUSE_BENCH=y\n')
-        p = self.board_sh("build", "s3")
+        p = self.board_sh("build", "mosaico")
         self.assertEqual(p.returncode, 1, p.stdout + p.stderr)
-        log = self.build / "muse_build.log"
+        log = self.mosaico_build / "muse_build.log"
         shown = p.stdout + p.stderr + log.read_text()
         self.assertNotIn(key1, shown)
         self.assertIn("<masked>", shown)
@@ -144,7 +247,7 @@ exit 1
         frag.write_text(f'CONFIG_LAMBDA_TTS_AZURE_KEY="{key2}"\n')
         cfg.write_text(f'# default:\nCONFIG_LAMBDA_TTS_AZURE_KEY="{key1}"\nCONFIG_MUSE_BENCH=y\n')
         self.env["IDF_KEY"] = key2
-        p = self.board_sh("build", "s3")
+        p = self.board_sh("build", "mosaico")
         self.assertEqual(p.returncode, 1, p.stdout + p.stderr)
         shown = p.stdout + p.stderr + log.read_text()
         self.assertNotIn(key2, shown)
@@ -157,26 +260,28 @@ exit 1
         frag.unlink()
         cfg.write_text(f'CONFIG_LAMBDA_TTS_AZURE_KEY="{key2}"\nCONFIG_MUSE_BENCH=y\n')
         self.env["IDF_KEY"] = key2
-        p = self.board_sh("build", "s3")
+        p = self.board_sh("build", "mosaico")
         self.assertEqual(p.returncode, 1, p.stdout + p.stderr)
         self.assertNotIn(str(frag), defaults_out.read_text())
         self.assertEqual(seen_out.read_text(), "")
         self.assertEqual(cfg.read_text(), "CONFIG_MUSE_BENCH=y\n")
         self.assertNotIn(key2, p.stdout + p.stderr + log.read_text())
+        self.assertFalse((self.mosaico_build / ".mask_key").exists())
 
         # LAMBDA_TTS_KEY_FRAGMENT overrides the path; empty disables it.
         custom = Path(self.tmp, "custom-key")
         custom.write_text(f'CONFIG_LAMBDA_TTS_AZURE_KEY="{key1}"\n')
+        custom.chmod(0o600)
         frag.write_text(f'CONFIG_LAMBDA_TTS_AZURE_KEY="{key2}"\n')
         self.env["LAMBDA_TTS_KEY_FRAGMENT"] = str(custom)
         self.env["IDF_KEY"] = key1
-        p = self.board_sh("build", "s3")
+        p = self.board_sh("build", "mosaico")
         self.assertEqual(p.returncode, 1, p.stdout + p.stderr)
         self.assertEqual(defaults_out.read_text().strip().split(";")[-1], str(custom))
         self.assertNotIn(key1, p.stdout + p.stderr + log.read_text())
         self.env["LAMBDA_TTS_KEY_FRAGMENT"] = ""
         cfg.write_text(f'CONFIG_LAMBDA_TTS_AZURE_KEY="{key1}"\nCONFIG_MUSE_BENCH=y\n')
-        p = self.board_sh("build", "s3")
+        p = self.board_sh("build", "mosaico")
         self.assertEqual(p.returncode, 1, p.stdout + p.stderr)
         self.assertNotIn("custom-key", defaults_out.read_text())
         self.assertNotIn(str(frag), defaults_out.read_text())
