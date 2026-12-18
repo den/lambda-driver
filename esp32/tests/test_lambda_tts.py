@@ -1635,11 +1635,23 @@ class LambdaTtsConsoleWord(unittest.TestCase):
                                  f"CONFIG_LAMBDA_TTS_ENABLE={enabled}: {ran.stdout}{ran.stderr}")
 
 
+def parse_overlay(path: Path) -> dict[str, str]:
+    settings: dict[str, str] = {}
+    for raw in path.read_text(encoding="utf-8").splitlines():
+        line = raw.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key, value = line.split("=", 1)
+        settings[key.strip()] = value.strip()
+    return settings
+
+
 class LambdaTtsBuildConfig(unittest.TestCase):
     def test_kconfig_defaults_off_and_overlay_has_no_key(self) -> None:
         kconfig = (COMP / "Kconfig").read_text()
         self.assertIn("config LAMBDA_TTS_ENABLE", kconfig)
         self.assertIn("depends on MUSE_ENABLED && MUSE_VOICE_SESSION", kconfig)
+        self.assertRegex(kconfig, r"(?m)^\s*depends on MUSE_STACKS_IN_PSRAM\s*$")
         self.assertIn("default n", kconfig)
         self.assertIn('default "eastasia"', kconfig)
         self.assertIn('default "zh-HK-WanLungNeural"', kconfig)
@@ -1649,6 +1661,15 @@ class LambdaTtsBuildConfig(unittest.TestCase):
         self.assertIn('CONFIG_LAMBDA_TTS_AZURE_REGION="eastasia"', overlay)
         self.assertIn('CONFIG_LAMBDA_TTS_AZURE_VOICE="zh-HK-WanLungNeural"', overlay)
         self.assertNotIn("CONFIG_LAMBDA_TTS_AZURE_KEY", overlay)
+
+    def test_overlay_keeps_lambda_tts_worker_stacks_in_psram(self) -> None:
+        overlay = parse_overlay(ROOT / "devices" / "sdkconfig.lambda-driver")
+        self.assertEqual(overlay.get("CONFIG_LAMBDA_TTS_ENABLE"), "y")
+        self.assertEqual(
+            overlay.get("CONFIG_MUSE_STACKS_IN_PSRAM"), "y",
+            "lambda_tts creates two persistent 32 KB workers with muse_task_create; "
+            "without CONFIG_MUSE_STACKS_IN_PSRAM those stacks live in internal RAM "
+            "and starve I2S DMA and the Muse session")
 
     def test_cmake_gates_sources_and_warns_on_empty_key(self) -> None:
         cmake = shutil.which("cmake")
