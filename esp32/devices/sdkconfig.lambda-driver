@@ -20,10 +20,9 @@
 # ~/.config/lambda-driver/sdkconfig.azure_tts (mode 600), which board.sh
 # appends after its own file and masks in build output and logs.
 #
-# Keep app task stacks (including lambda_tts's persistent 32 KB workers) in
-# PSRAM: in internal RAM they starve I2S DMA and the Muse session on the
-# Mosaico. The Mosaico overlay already sets the Kconfig dependencies.
-CONFIG_MUSE_STACKS_IN_PSRAM=y
+# Do not enable the global CONFIG_MUSE_STACKS_IN_PSRAM option here: it moves
+# unrelated Mosaico boot and session tasks to PSRAM and crash-loops this
+# board. lambda_tts allocates its own worker stacks directly in PSRAM.
 CONFIG_LAMBDA_TTS_ENABLE=y
 CONFIG_LAMBDA_TTS_AZURE_REGION="eastasia"
 CONFIG_LAMBDA_TTS_AZURE_VOICE="zh-HK-WanLungNeural"

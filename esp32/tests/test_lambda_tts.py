@@ -95,12 +95,17 @@ static void log_copy(char *out, size_t cap)
 }
 
 /* ---- Minimal host FreeRTOS ----------------------------------------------- */
+#define MALLOC_CAP_SPIRAM 1
+#define MALLOC_CAP_8BIT 2
+#define MALLOC_CAP_DEFAULT 4
+#define MALLOC_CAP_INTERNAL 8
 typedef int BaseType_t;
 typedef unsigned UBaseType_t;
 typedef uint32_t TickType_t;
 #define pdTRUE 1
 #define pdFALSE 0
 #define pdPASS 1
+#define pdFAIL 0
 #define portMAX_DELAY 0xffffffffu
 #define pdMS_TO_TICKS(ms) ((TickType_t)(ms))
 #define tskNO_AFFINITY 0x7fffffff
@@ -141,17 +146,37 @@ static BaseType_t spawn_task(TaskFunction_t fn, void *arg, TaskHandle_t *out)
     if (out) *out = t;
     return pdPASS;
 }
-/* muse_stack.h contract: worker stacks are created through muse_task_create
- * (never raw xTaskCreateWithCaps), with at least 32 KB. */
+/* Worker stacks are created through xTaskCreatePinnedToCoreWithCaps directly
+ * with PSRAM caps and at least 32 KB, never fall back to internal RAM, and
+ * clean up if creation fails. */
 static int g_task_creates;
 static int g_stack_too_small;
-BaseType_t muse_task_create(TaskFunction_t fn, const char *name, uint32_t stack_bytes, void *arg,
-                            UBaseType_t prio, TaskHandle_t *out, BaseType_t core)
+static int g_bad_stack_caps;
+static int g_create_attempts;
+static int g_fail_create_on;
+static int g_deleted_tasks;
+static int g_live_tasks;
+BaseType_t xTaskCreatePinnedToCoreWithCaps(TaskFunction_t fn, const char *name, uint32_t stack_bytes, void *arg,
+                                           UBaseType_t prio, TaskHandle_t *out, BaseType_t core, UBaseType_t caps)
 {
     (void)name; (void)prio; (void)core;
+    g_create_attempts++;
+    if (g_fail_create_on && g_create_attempts == g_fail_create_on) return pdFAIL;
+    if ((caps & (MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT)) != (MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT) ||
+        (caps & MALLOC_CAP_INTERNAL)) {
+        g_bad_stack_caps = 1;
+    }
     g_task_creates++;
     if (stack_bytes < 32 * 1024) g_stack_too_small = 1;
-    return spawn_task(fn, arg, out);
+    if (spawn_task(fn, arg, out) != pdPASS) return pdFAIL;
+    g_live_tasks++;
+    return pdPASS;
+}
+void vTaskDeleteWithCaps(TaskHandle_t task)
+{
+    (void)task;
+    g_deleted_tasks++;
+    if (g_live_tasks > 0) g_live_tasks--;
 }
 TaskHandle_t xTaskGetCurrentTaskHandle(void) { return t_self; }
 void xTaskNotifyGive(TaskHandle_t h)
@@ -186,16 +211,19 @@ void test_exit_critical(portMUX_TYPE *m) { (void)m; pthread_mutex_unlock(&g_crit
 #define portEXIT_CRITICAL(m) test_exit_critical(m)
 
 /* ---- Minimal host ESP-IDF ------------------------------------------------ */
-#define MALLOC_CAP_SPIRAM 1
-#define MALLOC_CAP_8BIT 2
-#define MALLOC_CAP_DEFAULT 4
-#define MALLOC_CAP_INTERNAL 8
+static int g_heap_allocs, g_heap_frees;
 void *heap_caps_malloc_prefer(size_t n, size_t nr, ...)
 {
     (void)nr;
-    return malloc(n);
+    void *p = malloc(n);
+    if (p) g_heap_allocs++;
+    return p;
 }
-void heap_caps_free(void *p) { free(p); }
+void heap_caps_free(void *p)
+{
+    if (p) g_heap_frees++;
+    free(p);
+}
 int64_t esp_timer_get_time(void)
 {
     struct timespec ts;
@@ -209,6 +237,7 @@ enum {
     S_BASIC, S_STATUS_FAIL, S_CONNECT_FAIL, S_AFTER_AUDIO_FAIL, S_STALL, S_TOTAL,
     S_INCOMPLETE, S_CANCEL, S_RESTART, S_BACKPRESSURE, S_NO_KEY, S_LANG,
     S_BLOCKED_RESTART, S_BLOCKED_CANCEL, S_BLOCKED_SEND,
+    S_PSRAM_FAIL, S_PSRAM_PARTIAL_FAIL,
 };
 
 #define TAGS 3
@@ -581,8 +610,9 @@ static const muse_tts_provider_t *init_provider(void)
     lambda_tts_register();
     lambda_tts_register();
     CHECK(g_set_calls == 1, "provider registered once");
-    CHECK(g_task_creates == 2, "two persistent workers created through muse_task_create");
+    CHECK(g_task_creates == 2, "two persistent workers created with explicit PSRAM stacks");
     CHECK(!g_stack_too_small, "worker stacks are at least 32 KB");
+    CHECK(!g_bad_stack_caps, "worker stacks request PSRAM, never internal RAM");
     CHECK(g_provider && g_provider->start && g_provider->read && g_provider->state && g_provider->cancel,
           "provider callbacks");
     return g_provider;
@@ -881,6 +911,42 @@ static int scenario_lang(void)
     return 0;
 }
 
+static int scenario_psram_fail(void)
+{
+    g_fail_create_on = 1;
+    lambda_tts_register();
+    lambda_tts_register();
+    CHECK(g_set_calls == 0 && !g_provider,
+          "no provider registered when PSRAM worker creation fails: replies stay text-only");
+    CHECK(g_create_attempts == 1, "worker creation fails without an internal-RAM retry");
+    CHECK(!g_bad_stack_caps, "no internal-RAM stack requested");
+    CHECK(g_task_creates == 0 && g_live_tasks == 0 && g_deleted_tasks == 0, "no worker left running");
+    CHECK(g_heap_allocs == 1 && g_heap_frees == 1, "ring buffer freed after worker creation failure");
+    char logs[sizeof(g_log)];
+    log_copy(logs, sizeof(logs));
+    CHECK(strstr(logs, "worker task creation failed") != NULL, "failure warns replies stay text-only");
+    CHECK(strstr(logs, "voice-note replies stay silent captions") != NULL,
+          "log says replies stay silent captions");
+    return 0;
+}
+
+static int scenario_psram_partial_fail(void)
+{
+    g_fail_create_on = 2;
+    lambda_tts_register();
+    CHECK(g_create_attempts == 2, "both worker slots attempted in PSRAM");
+    CHECK(!g_bad_stack_caps, "no internal-RAM stack requested");
+    CHECK(g_task_creates == 1, "one worker created before the failure");
+    CHECK(g_deleted_tasks == 1 && g_live_tasks == 0, "created worker deleted on cleanup");
+    CHECK(g_set_calls == 0 && !g_provider,
+          "provider stays unregistered so replies stay text-only");
+    CHECK(g_heap_allocs == 1 && g_heap_frees == 1, "ring buffer freed after partial worker failure");
+    char logs[sizeof(g_log)];
+    log_copy(logs, sizeof(logs));
+    CHECK(strstr(logs, "worker task creation failed") != NULL, "failure warns replies stay text-only");
+    return 0;
+}
+
 int main(int argc, char **argv)
 {
     if (argc < 2) return 2;
@@ -899,6 +965,8 @@ int main(int argc, char **argv)
     else if (!strcmp(argv[1], "blocked_restart")) g_scenario = S_BLOCKED_RESTART;
     else if (!strcmp(argv[1], "blocked_cancel")) g_scenario = S_BLOCKED_CANCEL;
     else if (!strcmp(argv[1], "blocked_send")) g_scenario = S_BLOCKED_SEND;
+    else if (!strcmp(argv[1], "psram_fail")) g_scenario = S_PSRAM_FAIL;
+    else if (!strcmp(argv[1], "psram_partial_fail")) g_scenario = S_PSRAM_PARTIAL_FAIL;
     else return 2;
     switch (g_scenario) {
     case S_BASIC: return scenario_basic();
@@ -916,6 +984,8 @@ int main(int argc, char **argv)
     case S_BLOCKED_RESTART: return scenario_blocked_restart();
     case S_BLOCKED_CANCEL: return scenario_blocked_cancel();
     case S_BLOCKED_SEND: return scenario_blocked_send();
+    case S_PSRAM_FAIL: return scenario_psram_fail();
+    case S_PSRAM_PARTIAL_FAIL: return scenario_psram_partial_fail();
     }
     return 2;
 }
@@ -951,6 +1021,7 @@ typedef struct { int unused; } portMUX_TYPE;
 #define pdTRUE 1
 #define pdFALSE 0
 #define pdPASS 1
+#define pdFAIL 0
 #define portMAX_DELAY 0xffffffffu
 #define pdMS_TO_TICKS(ms) ((TickType_t)(ms))
 #define tskNO_AFFINITY 0x7fffffff
@@ -966,12 +1037,13 @@ void vTaskDelay(TickType_t ticks);
 void xTaskNotifyGive(TaskHandle_t task);
 uint32_t ulTaskNotifyTake(BaseType_t clear, TickType_t wait);
 ''',
-    "freertos/idf_additions.h": '#pragma once\n#include "freertos/task.h"\n',
-    "muse_stack.h": r'''#pragma once
+    "freertos/idf_additions.h": r'''#pragma once
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
-BaseType_t muse_task_create(TaskFunction_t fn, const char *name, uint32_t stack_bytes, void *arg,
-                            UBaseType_t prio, TaskHandle_t *task, BaseType_t core);
+BaseType_t xTaskCreatePinnedToCoreWithCaps(TaskFunction_t fn, const char *name, uint32_t stack_bytes,
+                                           void *arg, UBaseType_t prio, TaskHandle_t *task,
+                                           BaseType_t core, UBaseType_t caps);
+void vTaskDeleteWithCaps(TaskHandle_t task);
 ''',
 }
 
@@ -1092,6 +1164,12 @@ class LambdaTtsProvider(unittest.TestCase):
         for voice, (binary, _lang) in self.voice_binaries.items():
             with self.subTest(voice=voice):
                 self.run_scenario("lang", binary)
+
+    def test_psram_worker_creation_failure_leaves_replies_text_only(self) -> None:
+        self.run_scenario("psram_fail")
+
+    def test_psram_partial_worker_failure_cleans_up_without_internal_fallback(self) -> None:
+        self.run_scenario("psram_partial_fail")
 
 
 TRANSPORT_HARNESS = r"""
@@ -1651,7 +1729,7 @@ class LambdaTtsBuildConfig(unittest.TestCase):
         kconfig = (COMP / "Kconfig").read_text()
         self.assertIn("config LAMBDA_TTS_ENABLE", kconfig)
         self.assertIn("depends on MUSE_ENABLED && MUSE_VOICE_SESSION", kconfig)
-        self.assertRegex(kconfig, r"(?m)^\s*depends on MUSE_STACKS_IN_PSRAM\s*$")
+        self.assertNotRegex(kconfig, r"(?m)^\s*depends on MUSE_STACKS_IN_PSRAM\s*$")
         self.assertIn("default n", kconfig)
         self.assertIn('default "eastasia"', kconfig)
         self.assertIn('default "zh-HK-WanLungNeural"', kconfig)
@@ -1662,14 +1740,14 @@ class LambdaTtsBuildConfig(unittest.TestCase):
         self.assertIn('CONFIG_LAMBDA_TTS_AZURE_VOICE="zh-HK-WanLungNeural"', overlay)
         self.assertNotIn("CONFIG_LAMBDA_TTS_AZURE_KEY", overlay)
 
-    def test_overlay_keeps_lambda_tts_worker_stacks_in_psram(self) -> None:
+    def test_overlay_enables_tts_without_forcing_global_psram_stacks(self) -> None:
         overlay = parse_overlay(ROOT / "devices" / "sdkconfig.lambda-driver")
         self.assertEqual(overlay.get("CONFIG_LAMBDA_TTS_ENABLE"), "y")
-        self.assertEqual(
+        self.assertNotEqual(
             overlay.get("CONFIG_MUSE_STACKS_IN_PSRAM"), "y",
-            "lambda_tts creates two persistent 32 KB workers with muse_task_create; "
-            "without CONFIG_MUSE_STACKS_IN_PSRAM those stacks live in internal RAM "
-            "and starve I2S DMA and the Muse session")
+            "the global MUSE_STACKS_IN_PSRAM option moves unrelated Mosaico boot and "
+            "session tasks to PSRAM and crash-loops this board; lambda_tts allocates "
+            "its own worker stacks in PSRAM")
 
     def test_cmake_gates_sources_and_warns_on_empty_key(self) -> None:
         cmake = shutil.which("cmake")
