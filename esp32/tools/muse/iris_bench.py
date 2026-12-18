@@ -58,7 +58,7 @@ class Device:
         body = json.dumps({"service_id": SERVICE, "method_id": method, "deadline_ms": deadline_ms,
                            "payload_base64": base64.b64encode(payload).decode()}).encode()
         for attempt in range(retries):
-            req = urllib.request.Request(f"{self.url}/v1/devices/{self.device_id}/rpc/raw", data=body, method="POST",
+            req = urllib.request.Request(f"{self.url}/v2/devices/{self.device_id}/rpc/raw", data=body, method="POST",
                                          headers={"Content-Type": "application/json", "X-Operation-ID": str(uuid.uuid4())})
             try:
                 try:
