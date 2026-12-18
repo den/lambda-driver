@@ -18,10 +18,10 @@
 # directory; the Personal sdkconfig fragment and Azure key follow it.
 #
 # The Azure Speech subscription key is NOT here: it lives outside git in
-# ~/.config/lambda-driver/sdkconfig.azure_tts (mode 600), which board.sh
-# appends after its own file and masks in build output and logs. Other
-# personal build-only settings, such as the avatar clip pack path, live
-# outside git in the Personal sdkconfig fragment
+# ~/.config/lambda-driver/sdkconfig.azure_tts (mode 600), which the Personal
+# build module appends after the other defaults and masks in build output and
+# logs. Other personal build-only settings, such as the avatar clip pack path,
+# live outside git in the Personal sdkconfig fragment
 # ~/.config/lambda-driver/sdkconfig.personal.
 #
 # Do not enable the global CONFIG_MUSE_STACKS_IN_PSRAM option here: it moves

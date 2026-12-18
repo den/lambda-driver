@@ -38,7 +38,7 @@ the caller's globals.
 - `overlay` checks for the tracked personal overlay. When it exists, this
   selects the `-lambda` build directory and appends the overlay to defaults
   after the board overlays.
-- `prepare` appends the personal sdkconfig fragment and then the Azure key
+- `prepare` appends the **Personal sdkconfig fragment** and then the Azure key
   fragment to defaults and prints their source lines. It also repairs stale
   values and writes the current fragment state.
 - `cleanup` removes the temporary mask files and is safe to call more than
@@ -55,7 +55,7 @@ interface.
 
 ## Personal sdkconfig fragment lifecycle
 
-The personal sdkconfig fragment is not secret. It gets path normalization
+The **Personal sdkconfig fragment** is not secret. It gets path normalization
 from the caller directory, semicolon rejection, a missing-file disable, and
 existence checks only. It has no owner or mode restrictions.
 
@@ -92,6 +92,6 @@ and removals.
 - The built-in avatar clip pack is unbound from any stored avatar identity. It
   keeps playing its clips after a daily avatar update until the pack and
   firmware are rebuilt. Mosaico has no runtime pack installation path.
-- Changing or removing settings in the personal sdkconfig fragment updates a
-  kept build directory's generated `sdkconfig` on the next build, with the
+- Changing or removing settings in the **Personal sdkconfig fragment** updates
+  a kept build directory's generated `sdkconfig` on the next build, with the
   first-run gap described above.

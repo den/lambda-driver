@@ -41,13 +41,12 @@
 # (IDF_EXPORT_S31) and Espressif's esp-mosaico-utils (MOSAICO_UTILS), and
 # flashes through the board's Vibe Mode firmware with their mosaico.py: an
 # ESP-Iris System Update bundle, never esptool (devices/README.md).
-# On the Mosaico profiles a present devices/sdkconfig.lambda-driver adds its
-# settings in ...-lambda/; the Personal build module
-# (tools/muse/lambda_driver.sh) handles the tracked overlay, the Personal
-# sdkconfig fragment (LAMBDA_DRIVER_FRAGMENT overrides
-# ~/.config/lambda-driver/sdkconfig.personal, empty disables), the external
-# Azure key fragment (LAMBDA_TTS_KEY_FRAGMENT overrides
-# ~/.config/lambda-driver/sdkconfig.azure_tts, empty disables) and log masking.
+# On Mosaico profiles the Personal build module (tools/muse/lambda_driver.sh)
+# loads the tracked overlay in ...-lambda/, the Personal sdkconfig fragment
+# (LAMBDA_DRIVER_FRAGMENT defaults to ~/.config/lambda-driver/sdkconfig.personal)
+# and the Azure key fragment (LAMBDA_TTS_KEY_FRAGMENT defaults to
+# ~/.config/lambda-driver/sdkconfig.azure_tts; empty disables either), and
+# masks secrets in logs.
 set -uo pipefail
 umask 077   # build outputs, logs and images hold the SDK token: private
 cmd=${1:?build|flash|dir}; board=${2:?k10|s3|s3-gadget|s3-video|s3n|s3-18|s3-216|s3-206|rlcd42|185b|185c|143c|143|146|lilygo175|tembed-cc1101|mosaico|mosaico-video|aipi|atk-box|atk-box2|box3|c6|c6-206|c6ble|watcher|watcher-gadget|watcher-video|sticks3|crowpanel-43|plus2|cardputer-adv|cardputer-v11|atoms3|stopwatch|stopwatch-video|triviapod|l2|xiao147|xiao-amoled-205|xiao-amoled-175|xiao-amoled-216|cores3|cores3lite|stackchan|core2|fnk0104b|jc3248w535|lcd7|lcd128|lcd349|spotpear|vn183|ai-passport|ostb-echoear-2st|echoear|esp-vocat-1.2|p4lcd35|rorolee|lcd19|smartring-plus|s3lcd35|wg1200|opengnd-sku01}
@@ -159,11 +158,7 @@ token_file=${MUSE_SDK_TOKEN_FRAGMENT-$HOME/.config/muse-gadgets/sdkconfig.sdk_to
 case $token_file in ""|/*) ;; *) token_file=$PWD/$token_file ;; esac
 [ -f "$token_file" ] || token_file=
 case $token_file in *";"*) echo "a ';' in $token_file would split SDKCONFIG_DEFAULTS" >&2; exit 1 ;; esac
-# Personal build module (tools/muse/lambda_driver.sh) for Mosaico profiles
-# only: preflight resolves the Personal sdkconfig fragment and validates the
-# external Azure key fragment (owner + mode 600), overlay appends the tracked
-# overlay, prepare appends the fragment and key defaults and repairs a kept
-# sdkconfig, and the streaming mask entry masks key and token in build output.
+# Personal build module (tools/muse/lambda_driver.sh), Mosaico profiles only.
 lambda_driver_helper=
 if [ "$profile" = esp-mosaico ]; then
     lambda_driver_helper=$root/tools/muse/lambda_driver.sh
@@ -220,7 +215,8 @@ if [ -n "${MUSE_POWER_TEST:-}" ]; then
     B=$B-power-test; defaults="$defaults;devices/sdkconfig.muse-$power_profile-power-test"
 fi
 if [ -n "${lambda_driver_helper:-}" ]; then
-    lambda_driver_phase overlay "$root" B defaults
+    lambda_overlay=$(lambda_driver_phase overlay "$root" "$B" "$defaults") || exit 1
+    B=${lambda_overlay%%$'\n'*} defaults=${lambda_overlay#*$'\n'}
 fi
 # In the build directory, which only you can write: a fixed name in a shared /tmp
 # could be a link someone planted, and the redirect would overwrite its target.
@@ -272,7 +268,7 @@ mosaico_bundle() {
 # Masks the SDK token (and, on Mosaico, the Azure key) in idf.py's output.
 mask_output() {
     if [ -n "${lambda_driver_helper:-}" ]; then
-        lambda_driver_mask_stream
+        lambda_driver_mask_stream "$B"
     else
         sed -E 's/mgst_[A-Za-z0-9_-]{6,}/mgst_<masked>/g'
     fi
@@ -299,7 +295,9 @@ if [ "$cmd" = build ]; then
     # Personal build module prepare: Personal sdkconfig fragment, key and
     # stale-value repair (Mosaico only).
     if [ -n "${lambda_driver_helper:-}" ]; then
-        lambda_driver_phase prepare "$B" defaults || exit 1
+        lambda_prepare=$(lambda_driver_phase prepare "$B" "$defaults") || exit 1
+        [ "$lambda_prepare" = "${lambda_prepare##*$'\n'}" ] || printf '%s\n' "${lambda_prepare%$'\n'*}"
+        defaults=${lambda_prepare##*$'\n'}
     fi
     # The log (and the lines printed from it) has any token and key masked.
     idf.py ${preview:-} -B $B -DIDF_TARGET=$target ${iris:-} -DSDKCONFIG=$B/sdkconfig \
