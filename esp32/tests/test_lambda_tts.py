@@ -1562,6 +1562,79 @@ esp_err_t esp_http_client_cleanup(esp_http_client_handle_t c);
             self.assertEqual(ran.returncode, 0, ran.stdout + ran.stderr)
 
 
+class LambdaTtsConsoleWord(unittest.TestCase):
+    """Compile the real muse_input.c console dispatch for both TTS builds and
+    check the ESP-Iris bench line reaches the mp3test word only when enabled."""
+
+    FAKE_HEADERS = [
+        "esp_attr.h", "esp_err.h", "esp_heap_caps.h", "esp_log.h", "esp_system.h", "esp_timer.h",
+        "esp_codec_dev.h", "lvgl.h", "driver/gpio.h", "nvs.h", "nvs_flash.h",
+        "freertos/FreeRTOS.h", "freertos/task.h", "freertos/queue.h",
+        "freertos/idf_additions.h", "freertos/semphr.h", "muse_restart.h", "muse_bootguard.h",
+        "muse_wdt.h", "muse_stack.h", "muse_local_press.h",
+    ]
+
+    def test_mp3test_console_word_is_gated_by_lambda_tts(self) -> None:
+        cc = shlex.split(os.environ.get("CC", "cc"))
+        if not cc or shutil.which(cc[0]) is None:
+            raise unittest.SkipTest("C compiler not available")
+        mg = ROOT / "components" / "muse_gadget_ble"
+        darwin = sys.platform == "darwin"
+        link_gc = ["-Wl,-dead_strip"] if darwin else ["-Wl,--gc-sections"]
+        no_pie = [] if darwin else ["-no-pie"]
+        with tempfile.TemporaryDirectory() as tmp:
+            stage = Path(tmp) / "stage"
+            stage.mkdir()
+            for source in MUSE.glob("*.h"):
+                shutil.copyfile(source, stage / source.name)
+            for name in ("muse_input.c",):
+                shutil.copyfile(MUSE / name, stage / name)
+            shutil.copyfile(ROOT / "tests" / "muse_ptt_ui_fakes.h", stage / "muse_ptt_ui_fakes.h")
+            for name in self.FAKE_HEADERS:
+                path = stage / name
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text('#include "muse_ptt_ui_fakes.h"\n')
+            (stage / "sdkconfig.h").write_text(
+                "#pragma once\n"
+                "#define CONFIG_MUSE_BOARD_M5STACK_STOPWATCH 0\n"
+                "#define CONFIG_MUSE_BOARD_M5STACK_STOPWATCH_FAMILY 0\n"
+                "#define CONFIG_MUSE_BOARD_AI_PASSPORT 0\n"
+                "#define CONFIG_MUSE_REALTIME_VOICE 0\n"
+                "#define CONFIG_MUSE_REALTIME_VOICE_CALL_HOOKS 0\n"
+                "#define CONFIG_MUSE_VOICE_NOTE_TOGGLE 0\n"
+                "#define CONFIG_MUSE_VOICE_SESSION 0\n"
+                "#define CONFIG_SPIRAM 0\n"
+                "#define CONFIG_MUSE_RESEND_NOTES 0\n"
+                "#define CONFIG_MUSE_RESEND_NOTES_MAX 3\n"
+                "#define CONFIG_MUSE_RESEND_NOTES_KB 1024\n"
+                "#define CONFIG_MUSE_DEFAULT_VOLUME 20\n"
+                "#define CONFIG_MUSE_BRIGHTNESS_FLOOR 0\n"
+                "#define CONFIG_MUSE_GADGET_BLE_AUDIO 0\n")
+            for enabled in (0, 1):
+                binary = stage / f"input_{enabled}"
+                command = [
+                    *cc, "-std=gnu11", "-Wall", "-Wextra", "-Werror",
+                    "-Wno-unused-parameter", "-Wno-unused-variable", "-Wno-unused-function",
+                    "-ffunction-sections", "-fdata-sections", *link_gc,
+                    "-g", "-O1", *sanitizer_flags(), *no_pie,
+                    "-include", str(ROOT / "tests" / "host_compat.h"),
+                    f"-DCONFIG_LAMBDA_TTS_ENABLE={enabled}",
+                    "-I", str(stage), "-I", str(mg / "include"),
+                    str(ROOT / "tests" / "muse_ptt_input_harness.c"),
+                    str(MUSE / "muse_mic_ring.c"), str(MUSE / "muse_charged.c"),
+                    "-o", str(binary),
+                ]
+                built = subprocess.run(command, capture_output=True, text=True)
+                if built.returncode:
+                    raise AssertionError(built.stdout + built.stderr)
+                env = {**os.environ, "ASAN_OPTIONS": "detect_leaks=0:abort_on_error=1",
+                       "UBSAN_OPTIONS": "halt_on_error=1:print_stacktrace=1"}
+                ran = subprocess.run([str(binary), "40"], capture_output=True, text=True,
+                                     timeout=10, env=env)
+                self.assertEqual(ran.returncode, 0,
+                                 f"CONFIG_LAMBDA_TTS_ENABLE={enabled}: {ran.stdout}{ran.stderr}")
+
+
 class LambdaTtsBuildConfig(unittest.TestCase):
     def test_kconfig_defaults_off_and_overlay_has_no_key(self) -> None:
         kconfig = (COMP / "Kconfig").read_text()

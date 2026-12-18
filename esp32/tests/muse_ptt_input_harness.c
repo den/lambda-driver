@@ -17,6 +17,111 @@
 #include <stdarg.h>
 #include "muse_input.c"
 
+/* Console-command dependencies of muse_input.c not otherwise exercised by this
+ * input harness (only linked when the whole console dispatch is called). */
+void *heap_caps_malloc(size_t n, unsigned caps) { (void)caps; return malloc(n); }
+int muse_audio_mic_gain(void) { return 0; }
+int muse_audio_mic_gain_override_db(void) { return 0; }
+int muse_battery_json(char *buf, size_t cap) { if (cap) buf[0] = 0; return 0; }
+void muse_battery_reset(void) {}
+const char *muse_battery_saved_json(void) { return NULL; }
+int muse_ble_status_json(char *out, size_t len) { if (len) out[0] = 0; return 0; }
+void muse_chat_console(const char *type, const char *text, const char *fields, ...)
+{
+    (void)type; (void)text; (void)fields;
+}
+void muse_chat_text_turn(char *text) { (void)text; }
+void muse_chat_text_cancel(void) {}
+size_t muse_chat_unescape(char *s) { return strlen(s); }
+bool muse_options_console(const char *line) { (void)line; return false; }
+void muse_state_nudge(void) {}
+void muse_f2_arm(int restart_s) { (void)restart_s; }
+void muse_f2_print_result(void) {}
+bool muse_home_bench_point(const char *what, muse_touch_gesture_t *g)
+{
+    (void)what; (void)g;
+    return false;
+}
+void muse_link_reset_setup(void) {}
+void muse_passcode_clear(void) {}
+void muse_passcode_lock_now(void) {}
+void muse_passcode_status(char *out, size_t n) { if (n) out[0] = 0; }
+int muse_passcode_ui_bench_path(const char *keys, int *xs, int *ys, int max)
+{
+    (void)keys; (void)xs; (void)ys; (void)max;
+    return -1;
+}
+bool muse_passcode_ui_bench_point(const char *what, muse_touch_gesture_t *g)
+{
+    (void)what; (void)g;
+    return false;
+}
+bool muse_settings_developer(void) { return false; }
+int muse_settings_mic_gain(void) { return 0; }
+int muse_settings_saved_speaker_volume(void) { return 0; }
+void muse_settings_set_developer(bool on) { (void)on; }
+void muse_settings_set_mic_gain(int db) { (void)db; }
+void muse_settings_set_volume_ram(int pct) { (void)pct; }
+bool muse_settings_ui_bench_point(const char *what, muse_touch_gesture_t *g)
+{
+    (void)what; (void)g;
+    return false;
+}
+void muse_settings_volume_restore(void) {}
+void muse_spk_dsp_config(muse_spk_dsp_cfg_t *out, bool *enabled, uint32_t *gen)
+{
+    (void)out; (void)enabled; (void)gen;
+}
+int muse_spk_dsp_describe(char *out, size_t cap, const muse_spk_dsp_cfg_t *c, bool on)
+{
+    (void)c; (void)on;
+    if (cap) out[0] = 0;
+    return 0;
+}
+void muse_spk_dsp_enable(bool on) { (void)on; }
+void muse_spk_dsp_set(const muse_spk_dsp_cfg_t *c) { (void)c; }
+muse_spk_dsp_word_t muse_spk_dsp_word(const char *after, float v[4])
+{
+    (void)after; (void)v;
+    return MUSE_SPK_DSP_WORD_SHOW;
+}
+void muse_state_make_happy(void) {}
+void muse_touch_inject(int x1, int y1, int x2, int y2, int ms)
+{
+    (void)x1; (void)y1; (void)x2; (void)y2; (void)ms;
+}
+bool muse_touch_press(int x1, int y1, int x2, int y2, int ms)
+{
+    (void)x1; (void)y1; (void)x2; (void)y2; (void)ms;
+    return false;
+}
+bool muse_touch_press_path(const int *xs, const int *ys, int n, int ms)
+{
+    (void)xs; (void)ys; (void)n; (void)ms;
+    return false;
+}
+void muse_ui_goto(const char *page) { (void)page; }
+void muse_ui_redraw_cost(int n, uint32_t *min_us, uint32_t *avg_us, uint32_t *max_us)
+{
+    (void)n; (void)min_us; (void)avg_us; (void)max_us;
+}
+bool muse_ui_run_in_lvgl(void (*fn)(const char *arg), const char *arg)
+{
+    (void)fn; (void)arg;
+    return false;
+}
+void noise_core_x25519_selftest(void) {}
+void vTaskDelete(TaskHandle_t t) { (void)t; }
+BaseType_t xTaskCreate(void (*fn)(void *), const char *name, unsigned stack, void *arg, unsigned prio,
+                       TaskHandle_t *out)
+{
+    (void)fn; (void)name; (void)stack; (void)arg; (void)prio;
+    if (out) *out = NULL;
+    return pdPASS;
+}
+static int test_mp3test_requests;
+void muse_voice_request_mp3test(void) { test_mp3test_requests++; }
+
 struct test_queue { muse_input_event_t items[32]; int n; } queue;
 static bool asleep, call, notes_mode, ble, menu, pairing, queue_full, speaker = true;
 static int slept, toggled, powered_off, shutdown, selected, speaker_toggles;
@@ -446,6 +551,17 @@ int main(int argc,char **argv) {
         /* Locked: "Unlock to call" on a woken screen, as a call press, and nothing asked. */
         queue_full=false; locked=true; asleep=true;
         assert(!muse_input_call() && queue.n==1 && keypads==1 && !asleep);
+    } else if (scenario == 40) {
+        /* The ESP-Iris bench console line reaches the mp3test word through
+         * muse_input_console_line() -> console_command(); only builds with
+         * CONFIG_LAMBDA_TTS_ENABLE accept it. */
+        int before = test_mp3test_requests;
+        bool took = muse_input_console_line("mp3test");
+#if CONFIG_LAMBDA_TTS_ENABLE
+        assert(took && test_mp3test_requests == before + 1);
+#else
+        assert(!took && test_mp3test_requests == before);
+#endif
     } else {
         fprintf(stderr, "unknown input scenario %d\n", scenario);
         return 2;
