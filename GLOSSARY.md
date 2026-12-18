@@ -41,6 +41,13 @@ device filesystem. It is not bound to a stored avatar identity and plays for
 the current personal avatar until firmware is rebuilt with a new pack.
 _Avoid_: preview pack
 
+**Personal build module**:
+The script sourced beside `tools/muse/board.sh` that owns the personal
+Mosaico build seam: the tracked personal overlay, **Personal sdkconfig
+fragment**, the Azure key fragment, and output masking, behind one phase entry
+and one streaming mask entry.
+_Avoid_: personal build helper, local build script
+
 **Personal sdkconfig fragment**:
 A file of Kconfig assignments kept outside git and loaded after the tracked
 overlays for one machine's settings, such as the avatar clip pack path.
