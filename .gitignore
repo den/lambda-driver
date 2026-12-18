@@ -18,6 +18,12 @@ build/
 
 # Claude Code
 .claude/
+
+# Local agent tooling and indexes
+.agents/
+.codegraph/
+skills-lock.json
+
 # Interactive simulator screenshot.
 muse-simulator.ppm
 
