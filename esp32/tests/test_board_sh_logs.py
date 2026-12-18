@@ -57,6 +57,7 @@ class BoardShLogs(unittest.TestCase):
         for name, text in (("idf.py", FAKE_IDF), ("python", FAKE_PYTHON), ("python3", FAKE_PYTHON3)):
             (bin_dir / name).write_text(text)
             (bin_dir / name).chmod(0o755)
+        self.bin_dir = bin_dir
         self.env = {"PATH": f"{bin_dir}:{os.environ['PATH']}", "HOME": self.tmp}
         self.build = self.root / "build-muse-waveshare-s3-175c"
 
@@ -76,6 +77,111 @@ class BoardShLogs(unittest.TestCase):
         self.assertPrivateLog(log, "fake idf.py")
         self.assertIn("main/app.c:1:1: error: fake failure", p.stdout)   # the errors, from the log
         self.assertIn(f"build log: {log}", p.stdout)                      # and where the rest is
+
+    def write_idf(self, text):
+        p = self.bin_dir / "idf.py"
+        p.write_text(text)
+        p.chmod(0o755)
+
+    def test_personal_overlay_loads_last_with_its_own_build_suffix(self):
+        (self.root / "devices").mkdir()
+        (self.root / "devices" / "sdkconfig.lambda-driver").write_text("CONFIG_LAMBDA_TTS_ENABLE=y\n")
+        p = self.board_sh("build", "s3")
+        self.assertEqual(p.returncode, 1, p.stdout + p.stderr)
+        log = self.root / "build-muse-waveshare-s3-175c-lambda" / "muse_build.log"
+        self.assertTrue(log.is_file(), log)
+        text = log.read_text()
+        self.assertIn("devices/sdkconfig.lambda-driver", text)
+        # The overlay is the last -DSDKCONFIG_DEFAULTS entry.
+        line = [ln for ln in text.splitlines() if "-DSDKCONFIG_DEFAULTS=" in ln][0]
+        defaults = line.split("-DSDKCONFIG_DEFAULTS=", 1)[1].split()[0]
+        self.assertEqual(defaults.split(";")[-1], "devices/sdkconfig.lambda-driver")
+        d = self.board_sh("dir", "s3")
+        self.assertEqual(d.returncode, 0, d.stderr)
+        self.assertEqual(d.stdout.strip(), str(self.root / "build-muse-waveshare-s3-175c-lambda"))
+
+    def test_key_fragment_masks_in_output_and_log_and_drops_stale_config(self):
+        key1 = "AZUREtestKEY" + "A" * 60
+        key2 = "AZUREtestKEY" + "B" * 60
+        frag = Path(self.tmp) / ".config" / "lambda-driver" / "sdkconfig.azure_tts"
+        frag.parent.mkdir(parents=True)
+        frag.write_text(f'CONFIG_LAMBDA_TTS_AZURE_KEY="{key1}"\n')
+        frag.chmod(0o600)
+        self.write_idf("""#!/bin/sh
+for a in "$@"; do
+  case $a in
+    -DSDKCONFIG_DEFAULTS=*) printf '%s\\n' "${a#-DSDKCONFIG_DEFAULTS=}" > "$IDF_DEFAULTS" ;;
+    -DSDKCONFIG=*) cfg=${a#-DSDKCONFIG=} ;;
+  esac
+done
+echo "fake idf.py saw $IDF_KEY"
+printf 'error: CONFIG_LAMBDA_TTS_AZURE_KEY="%s"\\n' "$IDF_KEY" >&2
+if [ -n "$cfg" ] && [ -f "$cfg" ]; then
+  grep '^CONFIG_LAMBDA_TTS_AZURE_KEY=' "$cfg" > "$IDF_SEEN" || true
+else
+  : > "$IDF_SEEN"
+fi
+exit 1
+""")
+        defaults_out = Path(self.tmp, "defaults.txt")
+        seen_out = Path(self.tmp, "seen.txt")
+        self.env.update({"IDF_DEFAULTS": str(defaults_out), "IDF_SEEN": str(seen_out), "IDF_KEY": key1})
+        self.build.mkdir()
+        cfg = self.build / "sdkconfig"
+        cfg.write_text('# default:\nCONFIG_LAMBDA_TTS_AZURE_KEY="' + "OLD" * 20 + '"\n'
+                       '# default:\nCONFIG_LAMBDA_TTS_AZURE_KEY_WARN=y\nCONFIG_MUSE_BENCH=y\n')
+        p = self.board_sh("build", "s3")
+        self.assertEqual(p.returncode, 1, p.stdout + p.stderr)
+        log = self.build / "muse_build.log"
+        shown = p.stdout + p.stderr + log.read_text()
+        self.assertNotIn(key1, shown)
+        self.assertIn("<masked>", shown)
+        self.assertEqual(defaults_out.read_text().strip().split(";")[-1], str(frag))
+        self.assertEqual(seen_out.read_text(), "")
+        self.assertEqual(cfg.read_text(), "# default:\nCONFIG_LAMBDA_TTS_AZURE_KEY_WARN=y\nCONFIG_MUSE_BENCH=y\n")
+
+        # A rotated fragment drops the previous key from the generated config.
+        frag.write_text(f'CONFIG_LAMBDA_TTS_AZURE_KEY="{key2}"\n')
+        cfg.write_text(f'# default:\nCONFIG_LAMBDA_TTS_AZURE_KEY="{key1}"\nCONFIG_MUSE_BENCH=y\n')
+        self.env["IDF_KEY"] = key2
+        p = self.board_sh("build", "s3")
+        self.assertEqual(p.returncode, 1, p.stdout + p.stderr)
+        shown = p.stdout + p.stderr + log.read_text()
+        self.assertNotIn(key2, shown)
+        self.assertNotIn(key1, shown)
+        self.assertEqual(defaults_out.read_text().strip().split(";")[-1], str(frag))
+        self.assertEqual(seen_out.read_text(), "")
+        self.assertEqual(cfg.read_text(), "CONFIG_MUSE_BENCH=y\n")
+
+        # Removing the fragment drops the stale key and stops adding it.
+        frag.unlink()
+        cfg.write_text(f'CONFIG_LAMBDA_TTS_AZURE_KEY="{key2}"\nCONFIG_MUSE_BENCH=y\n')
+        self.env["IDF_KEY"] = key2
+        p = self.board_sh("build", "s3")
+        self.assertEqual(p.returncode, 1, p.stdout + p.stderr)
+        self.assertNotIn(str(frag), defaults_out.read_text())
+        self.assertEqual(seen_out.read_text(), "")
+        self.assertEqual(cfg.read_text(), "CONFIG_MUSE_BENCH=y\n")
+        self.assertNotIn(key2, p.stdout + p.stderr + log.read_text())
+
+        # LAMBDA_TTS_KEY_FRAGMENT overrides the path; empty disables it.
+        custom = Path(self.tmp, "custom-key")
+        custom.write_text(f'CONFIG_LAMBDA_TTS_AZURE_KEY="{key1}"\n')
+        frag.write_text(f'CONFIG_LAMBDA_TTS_AZURE_KEY="{key2}"\n')
+        self.env["LAMBDA_TTS_KEY_FRAGMENT"] = str(custom)
+        self.env["IDF_KEY"] = key1
+        p = self.board_sh("build", "s3")
+        self.assertEqual(p.returncode, 1, p.stdout + p.stderr)
+        self.assertEqual(defaults_out.read_text().strip().split(";")[-1], str(custom))
+        self.assertNotIn(key1, p.stdout + p.stderr + log.read_text())
+        self.env["LAMBDA_TTS_KEY_FRAGMENT"] = ""
+        cfg.write_text(f'CONFIG_LAMBDA_TTS_AZURE_KEY="{key1}"\nCONFIG_MUSE_BENCH=y\n')
+        p = self.board_sh("build", "s3")
+        self.assertEqual(p.returncode, 1, p.stdout + p.stderr)
+        self.assertNotIn("custom-key", defaults_out.read_text())
+        self.assertNotIn(str(frag), defaults_out.read_text())
+        self.assertEqual(seen_out.read_text(), "")
+        self.assertEqual(cfg.read_text(), "CONFIG_MUSE_BENCH=y\n")
 
     def test_a_flash_logs_in_its_build_directory(self):
         self.build.mkdir()

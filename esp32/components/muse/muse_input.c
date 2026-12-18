@@ -2220,6 +2220,12 @@ static bool console_command(char *line, bool whole)
         return true;
     }
 #endif
+    /* mp3test: bench word over ESP-Iris for the speaker check before TTS
+     * acceptance; decodes the embedded test_reply.mp3 through the reply path. */
+    if (whole && !strcmp(line, "mp3test")) {
+        muse_voice_request_mp3test();
+        return true;
+    }
     /* noise.x25519: Noise's X25519 checked against RFC 7748 and timed
      * (components/noise_core, X25519Selftest.cpp), on its own task, never
      * the console's: a diagnostic, it sends nothing. */

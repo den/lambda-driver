@@ -41,6 +41,9 @@
 #if CONFIG_MUSE_ENABLED
 #include "muse_charge_dark.h"
 #include "muse_glue.h"
+#if CONFIG_LAMBDA_TTS_ENABLE
+#include "lambda_tts.h"
+#endif
 #else
 #include "button.h"
 #endif
@@ -168,6 +171,9 @@ void app_main(void) {
 #endif
     muse_boot_mark("guard");
 #if CONFIG_MUSE_ENABLED
+#if CONFIG_LAMBDA_TTS_ENABLE
+    lambda_tts_register();   /* provider before the Muse session starts */
+#endif
     muse_glue_start();   /* the board's SAFE key watch first (muse_bootguard_entry_watch) */
 #else
     button_safe_entry_watch();   /* the Link button: the way into SAFE from the boot's start */

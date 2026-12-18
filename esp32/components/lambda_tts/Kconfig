@@ -1,0 +1,55 @@
+# Copyright (c) Meta Platforms, Inc. and affiliates.
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+menu "Lambda TTS"
+
+    config LAMBDA_TTS_ENABLE
+        bool "Speak Muse voice-note replies through Azure Speech"
+        depends on MUSE_ENABLED && MUSE_VOICE_SESSION
+        default n
+        help
+            Registers a text-to-speech provider that sends each Muse
+            voice-note reply's text verbatim as SSML to Microsoft Azure
+            Speech over direct HTTPS and streams the returned 24 kHz
+            48 kbps mono MP3 through the existing reply decoder. Off by
+            default; personal builds load devices/sdkconfig.lambda-driver.
+
+    if LAMBDA_TTS_ENABLE
+
+        config LAMBDA_TTS_AZURE_REGION
+            string "Azure Speech region"
+            default "eastasia"
+            help
+                Azure Speech resource region used in
+                https://<region>.tts.speech.microsoft.com/cognitiveservices/v1.
+
+        config LAMBDA_TTS_AZURE_VOICE
+            string "Azure Speech voice"
+            default "zh-HK-WanLungNeural"
+            help
+                Azure neural voice name sent in the SSML request.
+
+        config LAMBDA_TTS_AZURE_KEY
+            string "Azure Speech subscription key"
+            default ""
+            help
+                Azure Speech subscription key. Keep it out of git: personal
+                builds load ~/.config/lambda-driver/sdkconfig.azure_tts
+                (mode 600) through tools/muse/board.sh. An empty key warns at
+                build time and runtime, and replies fall back to silent
+                paced captions.
+
+    endif
+
+endmenu
