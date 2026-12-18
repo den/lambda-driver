@@ -20,23 +20,27 @@
 #   lambda_driver_phase preflight <caller_dir>
 #       resolve the optional Personal sdkconfig fragment and validate the
 #       external Azure key fragment (owner and mode 600)
-#   lambda_driver_phase overlay <root> <build_dir_var> <defaults_var>
-#       append devices/sdkconfig.lambda-driver and select the -lambda build dir
-#   lambda_driver_phase prepare <build_dir> <defaults_var>
-#       append the Personal sdkconfig fragment and key, repair a kept generated
-#       sdkconfig and record the current fragment's symbol names
+#   lambda_driver_phase overlay <root> <build_dir> <defaults>
+#       print the updated build directory and defaults as two lines, selecting
+#       the -lambda build dir and appending devices/sdkconfig.lambda-driver
+#   lambda_driver_phase prepare <build_dir> <defaults>
+#       print the fragment and key source lines, then the updated defaults as
+#       the final line; repair a kept generated sdkconfig and record symbols
 #   lambda_driver_phase cleanup <build_dir>
 #       remove temporary mask files
-#   lambda_driver_mask_stream
+#   lambda_driver_mask_stream <build_dir>
 #       mask the key value and SDK tokens in build output
 
 _lambda_driver_personal_fragment=
 _lambda_driver_key_file=
-_lambda_driver_mask_key_tmp=
 # State records only symbol names, never values or secrets. A build directory
 # without it cannot know symbols from an older removed fragment; current
 # fragment symbols are still repaired on the first run.
 _lambda_driver_personal_state=.lambda_driver_personal_symbols
+
+_lambda_driver_mask_key_path() {
+    printf '%s/.mask_key\n' "$1"
+}
 
 # Normalizes a fragment path relative to the caller's directory and rejects a
 # semicolon, which would split SDKCONFIG_DEFAULTS.
@@ -79,40 +83,33 @@ _lambda_driver_preflight() {
 }
 
 _lambda_driver_overlay() {
-    local root=$1 build_dir_var=$2 defaults_var=$3
-    local current_build_dir=${!build_dir_var} current_defaults=${!defaults_var}
+    local root=$1 build_dir=$2 defaults=$3
     if [ -f "$root/devices/sdkconfig.lambda-driver" ]; then
-        current_build_dir=$current_build_dir-lambda
-        current_defaults="$current_defaults;devices/sdkconfig.lambda-driver"
+        build_dir=$build_dir-lambda
+        defaults="$defaults;devices/sdkconfig.lambda-driver"
     fi
-    printf -v "$build_dir_var" '%s' "$current_build_dir"
-    printf -v "$defaults_var" '%s' "$current_defaults"
+    printf '%s\n%s\n' "$build_dir" "$defaults"
 }
 
-# Prints the Kconfig symbol names assigned in the fragment, ignoring comment
-# lines, blank lines and non-assignment text.
-_lambda_driver_fragment_symbols() {
-    local fragment=$1
-    [ -n "$fragment" ] && [ -f "$fragment" ] || return 0
+# Prints Kconfig symbol names from fragment assignment lines or a state file's
+# symbol lines. Other text is ignored; output is deduplicated in input order.
+_lambda_driver_symbols() {
+    local files=()
+    local file
+    for file in "$@"; do
+        [ -n "$file" ] && [ -f "$file" ] && files+=("$file")
+    done
+    [ ${#files[@]} -gt 0 ] || return 0
     awk '
-        /^[[:space:]]*#/ || /^[[:space:]]*$/ { next }
         /^[[:space:]]*CONFIG_[A-Za-z0-9_]+=/ {
             line = $0
             sub(/^[[:space:]]*/, "", line)
             sub(/=.*/, "", line)
-            print line
         }
-    ' "$fragment"
-}
-
-_lambda_driver_unique_symbols() {
-    awk 'NF && !seen[$0]++'
-}
-
-_lambda_driver_read_symbol_state() {
-    local state=$1
-    [ -f "$state" ] || return 0
-    awk '/^CONFIG_[A-Za-z0-9_]+$/ && !seen[$0]++' "$state"
+        /^CONFIG_[A-Za-z0-9_]+$/ { line = $0 }
+        line != "" && !seen[line]++ { print line }
+        { line = "" }
+    ' "${files[@]}"
 }
 
 # Removes each named symbol's generated sdkconfig line, including its preceding
@@ -154,14 +151,15 @@ _lambda_driver_drop_symbols() {
 }
 
 _lambda_driver_prepare() {
-    local build_dir=$1 defaults_var=$2
-    local current_defaults=${!defaults_var}
+    local build_dir=$1 defaults=$2
     if [ -n "$_lambda_driver_personal_fragment" ]; then
-        current_defaults="$current_defaults;$_lambda_driver_personal_fragment"
+        defaults="$defaults;$_lambda_driver_personal_fragment"
         echo ">> personal sdkconfig fragment from $_lambda_driver_personal_fragment"
     fi
-    [ -n "$_lambda_driver_key_file" ] && { current_defaults="$current_defaults;$_lambda_driver_key_file"; echo ">> Azure TTS key from $_lambda_driver_key_file"; }
-    printf -v "$defaults_var" '%s' "$current_defaults"
+    if [ -n "$_lambda_driver_key_file" ]; then
+        defaults="$defaults;$_lambda_driver_key_file"
+        echo ">> Azure TTS key from $_lambda_driver_key_file"
+    fi
 
     local sdkconfig=$build_dir/sdkconfig state=$build_dir/$_lambda_driver_personal_state
     local stored_key=
@@ -169,10 +167,9 @@ _lambda_driver_prepare() {
         stored_key=$(grep -m1 '^CONFIG_LAMBDA_TTS_AZURE_KEY=' "$sdkconfig" || true)
     fi
 
-    local previous_symbols current_symbols combined_symbols list
-    previous_symbols=$(_lambda_driver_read_symbol_state "$state")
-    current_symbols=$(_lambda_driver_fragment_symbols "$_lambda_driver_personal_fragment" | _lambda_driver_unique_symbols)
-    combined_symbols=$(printf '%s\n%s\n' "$previous_symbols" "$current_symbols" | _lambda_driver_unique_symbols)
+    local current_symbols combined_symbols list
+    current_symbols=$(_lambda_driver_symbols "$_lambda_driver_personal_fragment")
+    combined_symbols=$(_lambda_driver_symbols "$state" "$_lambda_driver_personal_fragment")
     if [ -f "$sdkconfig" ] && [ -n "$combined_symbols" ]; then
         list=$(printf '%s\n' "$combined_symbols" | tr '\n' ' ')
         list=${list% }
@@ -184,34 +181,24 @@ _lambda_driver_prepare() {
         rm -f "$state"
     fi
 
-    local want_key drop=
+    local want_key
     want_key=$(grep -hm1 '^CONFIG_LAMBDA_TTS_AZURE_KEY=' ${_lambda_driver_key_file:+"$_lambda_driver_key_file"} /dev/null || echo 'CONFIG_LAMBDA_TTS_AZURE_KEY=""')
-    if [ -n "$stored_key" ]; then
-        if [ -n "$_lambda_driver_key_file" ]; then
-            [ "$stored_key" != "$want_key" ] && drop=1
-        elif [ "$stored_key" != "$want_key" ]; then
-            drop=1
-        fi
-    fi
-    if [ -n "$drop" ]; then
+    if [ -n "$stored_key" ] && [ "$stored_key" != "$want_key" ]; then
         _lambda_driver_drop_symbols "$sdkconfig" CONFIG_LAMBDA_TTS_AZURE_KEY || return 1
     fi
     # Keep the previous key masked too when the fragment disappeared: a
     # private temp file in the build directory avoids putting it on argv.
-    _lambda_driver_mask_key_tmp=
     if [ -z "$_lambda_driver_key_file" ] && [ -n "$stored_key" ]; then
-        _lambda_driver_mask_key_tmp=$build_dir/.mask_key
-        printf '%s\n' "$stored_key" > "$_lambda_driver_mask_key_tmp" || return 1
+        printf '%s\n' "$stored_key" > "$(_lambda_driver_mask_key_path "$build_dir")" || return 1
     fi
+    printf '%s\n' "$defaults"
 }
 
 _lambda_driver_cleanup() {
     local build_dir=$1
-    if [ -n "$_lambda_driver_mask_key_tmp" ]; then
-        rm -f "$_lambda_driver_mask_key_tmp"
-        _lambda_driver_mask_key_tmp=
+    if [ -n "$build_dir" ]; then
+        rm -f "$(_lambda_driver_mask_key_path "$build_dir")"
     fi
-    [ -n "$build_dir" ] && rm -f "$build_dir/.mask_key"
 }
 
 lambda_driver_phase() {
@@ -230,9 +217,14 @@ lambda_driver_phase() {
 # key is read from its fragment file (or the stale-key temp file) so any key
 # format is masked without putting the value on a command line or printing it.
 lambda_driver_mask_stream() {
-    local mask_sed='s/mgst_[A-Za-z0-9_-]{6,}/mgst_<masked>/g; s/CONFIG_LAMBDA_TTS_AZURE_KEY="[^"]*"/CONFIG_LAMBDA_TTS_AZURE_KEY="<masked>"/g; s/CONFIG_LAMBDA_TTS_AZURE_KEY=[^ ]*/CONFIG_LAMBDA_TTS_AZURE_KEY=<masked>/g'
-    if [ -n "${_lambda_driver_key_file:-}" ] || [ -n "${_lambda_driver_mask_key_tmp:-}" ]; then
-        awk -v keyfile="${_lambda_driver_key_file:-$_lambda_driver_mask_key_tmp}" '
+    local build_dir=$1 mask_sed='s/mgst_[A-Za-z0-9_-]{6,}/mgst_<masked>/g; s/CONFIG_LAMBDA_TTS_AZURE_KEY="[^"]*"/CONFIG_LAMBDA_TTS_AZURE_KEY="<masked>"/g; s/CONFIG_LAMBDA_TTS_AZURE_KEY=[^ ]*/CONFIG_LAMBDA_TTS_AZURE_KEY=<masked>/g'
+    local keyfile=$_lambda_driver_key_file
+    if [ -z "$keyfile" ]; then
+        keyfile=$(_lambda_driver_mask_key_path "$build_dir")
+        [ -f "$keyfile" ] || keyfile=
+    fi
+    if [ -n "$keyfile" ]; then
+        awk -v keyfile="$keyfile" '
             BEGIN {
                 key = "";
                 while ((getline line < keyfile) > 0) {
