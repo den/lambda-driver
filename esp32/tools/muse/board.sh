@@ -215,7 +215,7 @@ if [ -n "${MUSE_POWER_TEST:-}" ]; then
     [ -f "devices/sdkconfig.muse-$power_profile-power-test" ] || { echo "no power-test overlay for $board" >&2; exit 2; }
     B=$B-power-test; defaults="$defaults;devices/sdkconfig.muse-$power_profile-power-test"
 fi
-if [ -n "$lambda_driver_helper" ]; then
+if [ -n "${lambda_driver_helper:-}" ]; then
     lambda_driver_overlay
 fi
 # In the build directory, which only you can write: a fixed name in a shared /tmp
@@ -267,7 +267,7 @@ mosaico_bundle() {
 }
 # Masks the SDK token (and, on Mosaico, the Azure key) in idf.py's output.
 mask_output() {
-    if [ -n "$lambda_driver_helper" ]; then
+    if [ -n "${lambda_driver_helper:-}" ]; then
         lambda_driver_mask_output
     else
         sed -E 's/mgst_[A-Za-z0-9_-]{6,}/mgst_<masked>/g'
@@ -293,14 +293,14 @@ if [ "$cmd" = build ]; then
             mv "$B/sdkconfig.tmp" "$B/sdkconfig"
     fi
     # Personal lambda-driver key fragment and stale-key handling (Mosaico only).
-    if [ -n "$lambda_driver_helper" ]; then
+    if [ -n "${lambda_driver_helper:-}" ]; then
         lambda_driver_prepare_build || exit 1
     fi
     # The log (and the lines printed from it) has any token and key masked.
     idf.py ${preview:-} -B $B -DIDF_TARGET=$target ${iris:-} -DSDKCONFIG=$B/sdkconfig \
         -DSDKCONFIG_DEFAULTS="$defaults" \
         build 2>&1 | mask_output > "$log"; rc=${PIPESTATUS[0]}
-    if [ -n "$lambda_driver_helper" ]; then
+    if [ -n "${lambda_driver_helper:-}" ]; then
         lambda_driver_cleanup_build
     fi
     [ $rc -eq 0 ] && [ -n "${iris:-}" ] && { mosaico_fits && mosaico_bundle || rc=1; }

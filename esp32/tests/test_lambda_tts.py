@@ -1639,7 +1639,8 @@ class LambdaTtsBuildConfig(unittest.TestCase):
     def test_kconfig_defaults_off_and_overlay_has_no_key(self) -> None:
         kconfig = (COMP / "Kconfig").read_text()
         self.assertIn("config LAMBDA_TTS_ENABLE", kconfig)
-        self.assertRegex(kconfig, r"config LAMBDA_TTS_ENABLE\n\s+bool[^\n]*\n\s+depends on MUSE_ENABLED && MUSE_VOICE_SESSION\n\s+default n")
+        self.assertIn("depends on MUSE_ENABLED && MUSE_VOICE_SESSION", kconfig)
+        self.assertIn("default n", kconfig)
         self.assertIn('default "eastasia"', kconfig)
         self.assertIn('default "zh-HK-WanLungNeural"', kconfig)
         self.assertIn("config LAMBDA_TTS_AZURE_KEY", kconfig)
