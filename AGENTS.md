@@ -57,8 +57,17 @@ cd esp32 && MUSE_CJK=1 tools/muse/board.sh flash mosaico
 - Keep secrets outside git. Use no identifiers starting with `mga_`, `mgr_`,
   or `mgst_`.
 
+## Workflow
+
+- After `/grilling` or another design interview, treat answers to round
+  questions as input, not approval. Ask one explicit confirmation of the
+  shared understanding before editing or building.
+
 ## Device and build-log skills
 
+- Before adding long-lived tasks or heap on the ESP-Mosaico, after flashing it,
+  or when a flash/boot/tooling check misbehaves, read
+  `docs/agents/mosaico-notes.md` and run the post-flash smoke check.
 - Before operating the board (inspect, flash, update, recover), follow
   `~/mosaico/esp-mosaico-vibe/.agents/skills/mosaico-device-operations/SKILL.md`
   and that repo's `AGENTS.md`.

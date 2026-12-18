@@ -1,0 +1,90 @@
+# Mosaico notes
+
+Fork-specific ESP-Mosaico (ESP32-S31, Vibe Mode 0.5.1) gotchas. Read this before
+adding long-lived tasks or heap on the board, or before accepting a flash.
+
+## Internal RAM and task stacks
+
+- Internal RAM is a shared budget for every DMA-capable consumer: audio I2S,
+  display/SPI transfers, Wi-Fi/TLS, the Muse session and other subsystems. PSRAM
+  is large but is not a substitute for DMA-capable internal memory. A feature
+  that is not audio-related can still break audio, networking or the session by
+  consuming internal RAM; check baseline subsystems after any task/heap change.
+- Do not enable the global `CONFIG_MUSE_STACKS_IN_PSRAM` option on Mosaico. It
+  was observed to crash-loop this board after flashing; keep it off unless it is
+  re-verified on hardware (and update the guard test that enforces this).
+- New long-lived tasks that never map flash should allocate their stacks in
+  PSRAM explicitly with
+  `xTaskCreatePinnedToCoreWithCaps(..., MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT)`.
+  Do not fall back to a large internal stack: two 32 KiB fallback stacks starved
+  Mosaico DMA and the Muse session. If PSRAM task creation fails, degrade the
+  feature (for example, leave replies text-only) rather than risking the board.
+- Tasks that map flash (see "Task stacks" in `esp32/AGENTS.md`) keep internal
+  stacks.
+- Host tests use fakes and do not model real internal-RAM fragmentation or DMA
+  allocation. Always verify on hardware after flashing.
+
+## Post-flash smoke check
+
+From the repo root or `esp32/`:
+
+```sh
+python3 esp32/tools/muse/mosaico_smoke.py
+```
+
+The script reads `mosaico.py iris device-status --json` and fails if the device
+is not in normal mode, reports a panic/watchdog reset reason or crash loop, or
+its internal RAM is below the baseline thresholds (defaults: 32 KiB free and
+8 KiB low-water; a healthy boot here showed about 66 KiB free / 30 KiB low,
+while a bad boot showed about 11 KiB / 1.3 KiB — override with
+`--min-free-internal` / `--min-low-internal` if a baseline changes).
+
+Then inspect the latest boot segment in the logs:
+
+```sh
+cd ~/mosaico/esp-mosaico-vibe
+python3 mosaico.py iris logs --snapshot --timeout 5
+```
+
+A healthy Mosaico baseline has `muse_audio: audio ready`, `muse: ready: free
+heap ... internal`, `link.register acked` and `muse_chat_session: connected to
+VM`. Treat `i2s_common: allocate DMA buffer failed`, `muse_audio: codec init
+failed` and `DMA-capable RAM is short` as general internal-RAM starvation
+symptoms, not just TTS/audio bugs.
+
+## Bench console over ESP-Iris
+
+The Mosaico console is on its UART header, not USB-C. To send one bench console
+word without UART access, use the workspace CLI:
+
+```sh
+cd ~/mosaico/esp-mosaico-vibe
+python3 mosaico.py iris rpc 19778 1 --payload '>mp3test'
+```
+
+`esp32/tools/muse/iris_bench.py line '>word'` uses the same RPC path.
+
+## Bad flash / recovery
+
+If a flash reports `outcome_unknown` or the USB endpoints disappear, do not start
+another write. Inspect `python3 mosaico.py iris status --all --json` and
+`python3 mosaico.py iris list --details --json`; if the app is crash-looping,
+ask the user to hold the AI button while powering on to enter Vibe Mode, confirm
+the endpoint product is `ESP-Iris Mosaico Vibe Mode`, then flash the corrected
+image.
+
+## Local test runs
+
+Full host-suite runs on this Mac include pre-existing environment failures
+(missing `PIL`, missing pinned FreeInk checkout after `managed_components`
+cleanup, clang `-Werror` harness issues, ASan `detect_leaks`). Run the relevant
+modules first, for example:
+
+```sh
+cd esp32 && python3 -m unittest \
+  tests.test_lambda_tts tests.test_board_sh_logs \
+  tests.test_sdk_token_file tests.test_muse_chat_session \
+  tests.test_muse_stack tests.test_mosaico_guard -q
+```
+
+Only treat full-suite failures in paths you touched as regressions.
