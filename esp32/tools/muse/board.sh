@@ -41,6 +41,9 @@
 # (IDF_EXPORT_S31) and Espressif's esp-mosaico-utils (MOSAICO_UTILS), and
 # flashes through the board's Vibe Mode firmware with their mosaico.py: an
 # ESP-Iris System Update bundle, never esptool (devices/README.md).
+# A present devices/sdkconfig.lambda-driver loads last in ...-lambda/;
+# LAMBDA_TTS_KEY_FRAGMENT overrides ~/.config/lambda-driver/sdkconfig.azure_tts
+# (empty disables), whose key is masked in output and logs.
 set -uo pipefail
 umask 077   # build outputs, logs and images hold the SDK token: private
 cmd=${1:?build|flash|dir}; board=${2:?k10|s3|s3-gadget|s3-video|s3n|s3-18|s3-216|s3-206|rlcd42|185b|185c|143c|143|146|lilygo175|tembed-cc1101|mosaico|mosaico-video|aipi|atk-box|atk-box2|box3|c6|c6-206|c6ble|watcher|watcher-gadget|watcher-video|sticks3|crowpanel-43|plus2|cardputer-adv|cardputer-v11|atoms3|stopwatch|stopwatch-video|triviapod|l2|xiao147|xiao-amoled-205|xiao-amoled-175|xiao-amoled-216|cores3|cores3lite|stackchan|core2|fnk0104b|jc3248w535|lcd7|lcd128|lcd349|spotpear|vn183|ai-passport|ostb-echoear-2st|echoear|esp-vocat-1.2|p4lcd35|rorolee|lcd19|smartring-plus|s3lcd35|wg1200|opengnd-sku01}
@@ -152,6 +155,12 @@ token_file=${MUSE_SDK_TOKEN_FRAGMENT-$HOME/.config/muse-gadgets/sdkconfig.sdk_to
 case $token_file in ""|/*) ;; *) token_file=$PWD/$token_file ;; esac
 [ -f "$token_file" ] || token_file=
 case $token_file in *";"*) echo "a ';' in $token_file would split SDKCONFIG_DEFAULTS" >&2; exit 1 ;; esac
+# The Azure Speech key's own file (ADR 0001; LAMBDA_TTS_KEY_FRAGMENT names
+# another, from where this runs; empty for none), appended last to a build.
+key_file=${LAMBDA_TTS_KEY_FRAGMENT-$HOME/.config/lambda-driver/sdkconfig.azure_tts}
+case $key_file in ""|/*) ;; *) key_file=$PWD/$key_file ;; esac
+[ -f "$key_file" ] || key_file=
+case $key_file in *";"*) echo "a ';' in $key_file would split SDKCONFIG_DEFAULTS" >&2; exit 1 ;; esac
 cd "$root"
 if [ -n "${extra:-}" ]; then
     B=build-muse-$profile-ble
@@ -200,6 +209,11 @@ if [ -n "${MUSE_POWER_TEST:-}" ]; then
     [ -f "devices/sdkconfig.muse-$power_profile-power-test" ] || { echo "no power-test overlay for $board" >&2; exit 2; }
     B=$B-power-test; defaults="$defaults;devices/sdkconfig.muse-$power_profile-power-test"
 fi
+# Personal lambda-driver overlay (devices/sdkconfig.lambda-driver), loaded
+# last when present, in a build directory of its own.
+if [ -f "devices/sdkconfig.lambda-driver" ]; then
+    B=$B-lambda; defaults="$defaults;devices/sdkconfig.lambda-driver"
+fi
 # In the build directory, which only you can write: a fixed name in a shared /tmp
 # could be a link someone planted, and the redirect would overwrite its target.
 log=$root/$B/muse_build.log
@@ -247,6 +261,34 @@ mosaico_bundle() {
         --component-root $B/system-update --output $B/muse-gadget-system-update.irisfw >> "$log" 2>&1 || { tail -5 "$log"; return 1; }
     echo "System Update bundle: $B/muse-gadget-system-update.irisfw"
 }
+# Masks the SDK token and any Azure TTS key value from idf.py's output. The
+# key is read from its fragment file so any key format is masked without
+# putting the value on a command line or printing it.
+mask_output() {
+    if [ -n "$key_file" ] || [ -n "${mask_key_tmp:-}" ]; then
+        awk -v keyfile="${key_file:-$mask_key_tmp}" '
+            BEGIN {
+                key = "";
+                while ((getline line < keyfile) > 0) {
+                    if (line ~ /^CONFIG_LAMBDA_TTS_AZURE_KEY="/) {
+                        sub(/^CONFIG_LAMBDA_TTS_AZURE_KEY="/, "", line);
+                        sub(/"$/, "", line);
+                        key = line;
+                        break;
+                    }
+                }
+                close(keyfile);
+            }
+            {
+                while (key != "" && (i = index($0, key)) > 0)
+                    $0 = substr($0, 1, i - 1) "<masked>" substr($0, i + length(key));
+                print;
+            }
+        ' | sed -E 's/mgst_[A-Za-z0-9_-]{6,}/mgst_<masked>/g; s/CONFIG_LAMBDA_TTS_AZURE_KEY="[^"]*"/CONFIG_LAMBDA_TTS_AZURE_KEY="<masked>"/g; s/CONFIG_LAMBDA_TTS_AZURE_KEY=[^ ]*/CONFIG_LAMBDA_TTS_AZURE_KEY=<masked>/g'
+    else
+        sed -E 's/mgst_[A-Za-z0-9_-]{6,}/mgst_<masked>/g; s/CONFIG_LAMBDA_TTS_AZURE_KEY="[^"]*"/CONFIG_LAMBDA_TTS_AZURE_KEY="<masked>"/g; s/CONFIG_LAMBDA_TTS_AZURE_KEY=[^ ]*/CONFIG_LAMBDA_TTS_AZURE_KEY=<masked>/g'
+    fi
+}
 if [ "$cmd" = build ]; then
     # Boards share managed_components/ with each other and with the Link build,
     # so build one at a time. Each resolves a different dependency set, and the
@@ -257,19 +299,54 @@ if [ "$cmd" = build ]; then
     clean
     mkdir -p $B
     [ -n "$token_file" ] && { defaults="$defaults;$token_file"; echo ">> SDK token from $token_file"; }
-    # A build directory keeps the token it was configured with: drop one that
-    # isn't the file's (with the "# default:" mark ESP-IDF writes above a
-    # default), so a changed or removed file is what this build takes.
-    want=$(grep -hm1 '^CONFIG_GADGET_SDK_TOKEN=' ${token_file:+"$token_file"} /dev/null || echo 'CONFIG_GADGET_SDK_TOKEN=""')
-    if [ -f "$B/sdkconfig" ] && [ "$(grep -m1 '^CONFIG_GADGET_SDK_TOKEN=' "$B/sdkconfig")" != "$want" ]; then
-        awk '/^# default:$/ { if (h) print h; h = $0; next } /^CONFIG_GADGET_SDK_TOKEN=/ { h = ""; next }
-             { if (h) print h; h = ""; print } END { if (h) print h }' "$B/sdkconfig" > "$B/sdkconfig.tmp" &&
-            mv "$B/sdkconfig.tmp" "$B/sdkconfig"
+    [ -n "$key_file" ] && { defaults="$defaults;$key_file"; echo ">> Azure TTS key from $key_file"; }
+    # A build directory keeps the token and Azure key it was configured with:
+    # drop one that isn't the files' (with the "# default:" mark ESP-IDF
+    # writes above a default), so changed or removed files are what the build
+    # takes.
+    want_token=$(grep -hm1 '^CONFIG_GADGET_SDK_TOKEN=' ${token_file:+"$token_file"} /dev/null || echo 'CONFIG_GADGET_SDK_TOKEN=""')
+    want_key=$(grep -hm1 '^CONFIG_LAMBDA_TTS_AZURE_KEY=' ${key_file:+"$key_file"} /dev/null || echo 'CONFIG_LAMBDA_TTS_AZURE_KEY=""')
+    stored_key=
+    if [ -f "$B/sdkconfig" ]; then
+        stored_token=$(grep -m1 '^CONFIG_GADGET_SDK_TOKEN=' "$B/sdkconfig" || true)
+        stored_key=$(grep -m1 '^CONFIG_LAMBDA_TTS_AZURE_KEY=' "$B/sdkconfig" || true)
+        drop=
+        [ "$stored_token" != "$want_token" ] && drop=1
+        if [ -n "$key_file" ]; then
+            [ "$stored_key" != "$want_key" ] && drop=1
+        elif [ -n "$stored_key" ] && [ "$stored_key" != "$want_key" ]; then
+            drop=1
+        fi
+        if [ -n "$drop" ]; then
+            awk -v token_want="$want_token" -v key_want="$want_key" '
+                function flush() { if (pending != "") { print pending; pending = "" } }
+                $0 == "# default:" { flush(); pending = $0; next }
+                /^CONFIG_GADGET_SDK_TOKEN=/ {
+                    if ($0 == token_want) { flush(); print $0; pending = "" } else pending = "";
+                    next
+                }
+                /^CONFIG_LAMBDA_TTS_AZURE_KEY=/ {
+                    if ($0 == key_want) { flush(); print $0; pending = "" } else pending = "";
+                    next
+                }
+                { flush(); print }
+                END { flush() }
+            ' "$B/sdkconfig" > "$B/sdkconfig.tmp" &&
+                mv "$B/sdkconfig.tmp" "$B/sdkconfig"
+        fi
     fi
-    # The log (and the lines printed from it) has any token masked.
+    # Keep the previous key masked too when the fragment disappeared: a
+    # private temp file in the build directory avoids putting it on argv.
+    mask_key_tmp=
+    if [ -z "$key_file" ] && [ -n "$stored_key" ]; then
+        mask_key_tmp=$B/.mask_key
+        printf '%s\n' "$stored_key" > "$mask_key_tmp"
+    fi
+    # The log (and the lines printed from it) has any token and key masked.
     idf.py ${preview:-} -B $B -DIDF_TARGET=$target ${iris:-} -DSDKCONFIG=$B/sdkconfig \
         -DSDKCONFIG_DEFAULTS="$defaults" \
-        build 2>&1 | sed -E 's/mgst_[A-Za-z0-9_-]{6,}/mgst_<masked>/g' > "$log"; rc=${PIPESTATUS[0]}
+        build 2>&1 | mask_output > "$log"; rc=${PIPESTATUS[0]}
+    [ -n "$mask_key_tmp" ] && rm -f "$mask_key_tmp"
     [ $rc -eq 0 ] && [ -n "${iris:-}" ] && { mosaico_fits && mosaico_bundle || rc=1; }
     # BLE builds that take updates over BLE (MCUmgr SMP): the same image in an
     # MCUboot envelope, for the Muse app or tools/mg_ble_client.py dfu.
