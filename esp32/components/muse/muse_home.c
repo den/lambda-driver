@@ -32,9 +32,10 @@
 #include "muse_ble.h"
 #include "muse_board.h"
 #include "muse_clock.h"
+#include "lambda_fonts.h"
 #include "muse_icons.h"
 #include "muse_input.h"
-#include "muse_lang.h"
+
 #include "muse_link.h"
 #include "muse_pixel.h"
 #include "muse_settings.h"
@@ -724,9 +725,11 @@ static void slider_open_by(const char *by)
     float k = s_g.short_side / 466.0f;
     int base_h = (int)lroundf(96 * k);
     if (by) {
-#if CONFIG_LAMBDA_FONTS_ENABLE
-        lv_obj_set_style_text_font(s_slider_by, muse_lang_label_font(by, lv_obj_get_style_text_font(s_slider_by, 0)), 0);
-#endif
+        const lv_font_t *cur = lv_obj_get_style_text_font(s_slider_by, 0);
+        const lv_font_t *font = lambda_fonts_label_font(by, cur);
+        if (font != cur) {
+            lv_obj_set_style_text_font(s_slider_by, font, 0);
+        }
         lv_label_set_text(s_slider_by, by);
         lv_obj_remove_flag(s_slider_by, LV_OBJ_FLAG_HIDDEN);
         lv_obj_set_height(s_slider_card, base_h + lv_font_get_line_height(&lv_font_montserrat_14) + 4);
@@ -1175,24 +1178,21 @@ int muse_home_line_y(void)
 
 /* ---- every tick ------------------------------------------------------------ */
 
-/* The Lambda Noto fallback for a home label: the existing primary for Latin,
- * a copy with the 16 px script chain for CJK/Thai (keeping its metrics). */
-static const lv_font_t *home_label_font(const char *text, const lv_font_t *base)
+/* Label surfaces keep their existing primary font for Latin text; Lambda
+ * fonts wraps it with the 16 px Noto script fallback for CJK/Thai. */
+static void set_label_font(lv_obj_t *l, const char *text)
 {
-#if CONFIG_LAMBDA_FONTS_ENABLE
-    return muse_lang_label_font(text, base);
-#else
-    (void)text;
-    return base;
-#endif
+    const lv_font_t *cur = lv_obj_get_style_text_font(l, 0);
+    const lv_font_t *font = lambda_fonts_label_font(text, cur);
+    if (font != cur) {
+        lv_obj_set_style_text_font(l, font, 0);
+    }
 }
 
 static void set_label(lv_obj_t *l, const char *text)
 {
     if (strcmp(lv_label_get_text(l), text) != 0) {
-#if CONFIG_LAMBDA_FONTS_ENABLE
-        lv_obj_set_style_text_font(l, home_label_font(text, lv_obj_get_style_text_font(l, 0)), 0);
-#endif
+        set_label_font(l, text);
         lv_label_set_text(l, text);
     }
 }
@@ -1205,9 +1205,9 @@ static void fit_label(lv_obj_t *l, const char *text, int caps_top)
     const muse_type_t *type = muse_type(s_g.short_side);
     const lv_font_t *fonts[] = { type->date, type->conn, type->row };
     int w = lv_obj_get_style_width(l, 0);
-    const lv_font_t *f = home_label_font(text, fonts[2]);
+    const lv_font_t *f = lambda_fonts_label_font(text, fonts[2]);
     for (size_t i = 0; i < 3; i++) {
-        const lv_font_t *candidate = home_label_font(text, fonts[i]);
+        const lv_font_t *candidate = lambda_fonts_label_font(text, fonts[i]);
         lv_point_t sz;
         lv_text_get_size(&sz, text, candidate, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
         if (sz.x <= w) {
@@ -1421,7 +1421,7 @@ static int64_t st_now_ms(void)
 static int st_measure(const char *text, void *ctx)
 {
     lv_point_t sz;
-    const lv_font_t *font = home_label_font(text, (const lv_font_t *)ctx);
+    const lv_font_t *font = lambda_fonts_label_font(text, (const lv_font_t *)ctx);
     lv_text_get_size(&sz, text, font, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
     return sz.x;
 }
@@ -1456,7 +1456,7 @@ static void status_conn_show(const char *text)
         set_label(s_st_conn, both);
     }
     const st_two_t *t = layout ? &s_st_two[layout - 1] : NULL;
-    const lv_font_t *font = home_label_font(shown, t ? t->font : s_st_conn_font);
+    const lv_font_t *font = lambda_fonts_label_font(shown, t ? t->font : s_st_conn_font);
     if (layout + 1 != s_st_layout || lv_obj_get_style_text_font(s_st_conn, 0) != font) {
         s_st_layout = layout + 1;
         lv_obj_set_style_text_font(s_st_conn, font, 0);

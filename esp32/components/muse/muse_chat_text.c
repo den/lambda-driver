@@ -114,6 +114,7 @@ void muse_chat_set_caption_px(int width_px, int (*glyph_px)(uint32_t letter, uin
     s_font_scale = 1;
 }
 
+#if CONFIG_LAMBDA_FONTS_ENABLE
 void muse_chat_set_caption_font_px(int width_px,
                                    const struct _lv_font_t *(*font_for)(const char *text), int scale)
 {
@@ -122,6 +123,7 @@ void muse_chat_set_caption_font_px(int width_px,
     s_font_for = font_for;
     s_font_scale = scale > 0 ? scale : 1;
 }
+#endif
 
 static int glyph_span(const struct _lv_font_t *font, uint32_t letter, uint32_t next)
 {

@@ -234,6 +234,7 @@ target_include_directories(muse_simulator PRIVATE
     "${CMAKE_CURRENT_SOURCE_DIR}/include"
     "${CMAKE_CURRENT_SOURCE_DIR}/src"
     "${MUSE_COMPONENT_DIR}"
+    "${MUSE_COMPONENT_DIR}/../lambda_fonts"
     "${MUSE_COMPONENT_DIR}/../muse_gadget_ble/include"
     "${MUSE_COMPONENT_DIR}/../muse_gadget_ble/haptics"
     "${MUSE_COMPONENT_DIR}/../muse_vstream/include"
@@ -485,6 +486,7 @@ if(BUILD_TESTING AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_simulator.py
     add_executable(muse_lambda_fonts_test tests/lambda_fonts_harness.c ${caption_sources}
         "${MUSE_COMPONENT_DIR}/muse_review.c"
         "${MUSE_COMPONENT_DIR}/muse_chat_text.c"
+        "${MUSE_COMPONENT_DIR}/fonts/muse_font_emoji_16.c"
         "${MUSE_LAMBDA_FONTS_DIR}/lambda_fonts.c"
         "${MUSE_LAMBDA_FONTS_DIR}/fonts/lambda_font_latin_16.c"
         "${MUSE_LAMBDA_FONTS_DIR}/fonts/lambda_font_latin_20.c"
@@ -498,14 +500,22 @@ if(BUILD_TESTING AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_simulator.py
     target_link_libraries(muse_lambda_fonts_test PRIVATE ${caption_libraries})
     target_compile_options(muse_lambda_fonts_test PRIVATE ${caption_compile_options})
     target_compile_definitions(muse_lambda_fonts_test PRIVATE
-        CONFIG_LAMBDA_FONTS_ENABLE=1 CONFIG_MUSE_LATEST_REPLY=1 CONFIG_MUSE_SMALL_FULL_REPLY=1)
+        CONFIG_LAMBDA_FONTS_ENABLE=1 CONFIG_MUSE_LATEST_REPLY=1 CONFIG_MUSE_SMALL_FULL_REPLY=1
+        CONFIG_MUSE_EMOJI=1)
     if(MUSE_SIM_SANITIZERS)
         target_link_options(muse_lambda_fonts_test PRIVATE -fsanitize=address,undefined -fno-omit-frame-pointer)
     endif()
-    foreach(mode resolver ui compact long latest labels subs)
+    foreach(mode resolver ui ui_band compact long latest labels subs)
         add_test(NAME muse_lambda_fonts_${mode} COMMAND muse_lambda_fonts_test ${mode})
         set_tests_properties(muse_lambda_fonts_${mode} PROPERTIES
             ENVIRONMENT "SDL_VIDEODRIVER=dummy;SDL_AUDIODRIVER=dummy;ASAN_OPTIONS=detect_leaks=0:halt_on_error=1"
+            TIMEOUT 60)
+    endforeach()
+    # The target panel, 480 x 480 Mosaico geometry as well as the default round panel.
+    foreach(mode ui ui_band latest labels subs)
+        add_test(NAME muse_lambda_fonts_${mode}_mosaico COMMAND muse_lambda_fonts_test ${mode})
+        set_tests_properties(muse_lambda_fonts_${mode}_mosaico PROPERTIES
+            ENVIRONMENT "MUSE_SIM_BOARD=mosaico;SDL_VIDEODRIVER=dummy;SDL_AUDIODRIVER=dummy;ASAN_OPTIONS=detect_leaks=0:halt_on_error=1"
             TIMEOUT 60)
     endforeach()
     add_executable(muse_latest_reply_test tests/latest_reply_harness.c ${caption_sources}
@@ -651,6 +661,7 @@ if(BUILD_TESTING AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_simulator.py
     if(MUSE_SIM_SETTINGS_TEXT_HARNESS)
     set(muse_settings_includes
         "${MUSE_COMPONENT_DIR}"
+        "${MUSE_COMPONENT_DIR}/../lambda_fonts"
         "${CMAKE_CURRENT_SOURCE_DIR}/include"   # mbedtls/platform_util.h: the simulator's stand-in
         "${MUSE_COMPONENT_DIR}/../muse_gadget_ble/include"
         "${MUSE_COMPONENT_DIR}/../muse_gadget_ble/haptics"
@@ -727,6 +738,29 @@ if(BUILD_TESTING AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_simulator.py
     add_test(NAME muse_settings_avatar_240 COMMAND muse_settings_avatar_test 240 240 1 1.28 avatar)
     set_tests_properties(muse_settings_avatar_466 muse_settings_avatar_240 PROPERTIES
         ENVIRONMENT "SDL_VIDEODRIVER=dummy;SDL_AUDIODRIVER=dummy;ASAN_OPTIONS=detect_leaks=0:halt_on_error=1")
+    # Settings text entry with Lambda fonts: the textarea and title fall back for CJK/Thai.
+    add_executable(muse_settings_lambda_test tests/settings_text_harness.c ${muse_settings_sources}
+        "${MUSE_LAMBDA_FONTS_DIR}/lambda_fonts.c"
+        "${MUSE_LAMBDA_FONTS_DIR}/fonts/lambda_font_latin_16.c"
+        "${MUSE_LAMBDA_FONTS_DIR}/fonts/lambda_font_latin_20.c"
+        "${MUSE_LAMBDA_FONTS_DIR}/fonts/lambda_font_tc_16.c"
+        "${MUSE_LAMBDA_FONTS_DIR}/fonts/lambda_font_tc_20.c"
+        "${MUSE_LAMBDA_FONTS_DIR}/fonts/lambda_font_jp_16.c"
+        "${MUSE_LAMBDA_FONTS_DIR}/fonts/lambda_font_jp_20.c"
+        "${MUSE_LAMBDA_FONTS_DIR}/fonts/lambda_font_thai_16.c"
+        "${MUSE_LAMBDA_FONTS_DIR}/fonts/lambda_font_thai_20.c")
+    foreach(prop INCLUDE_DIRECTORIES LINK_LIBRARIES COMPILE_OPTIONS LINK_OPTIONS COMPILE_DEFINITIONS)
+        get_target_property(value muse_settings_text_test ${prop})
+        if(value)
+            set_property(TARGET muse_settings_lambda_test PROPERTY ${prop} "${value}")
+        endif()
+    endforeach()
+    target_compile_definitions(muse_settings_lambda_test PRIVATE CONFIG_LAMBDA_FONTS_ENABLE=1)
+    add_test(NAME muse_settings_lambda_466 COMMAND muse_settings_lambda_test 466 466 1 1.75 lambda-text)
+    add_test(NAME muse_settings_lambda_keyboard COMMAND muse_settings_lambda_test 480 480 0 2.16 lambda-text)
+    set_tests_properties(muse_settings_lambda_466 muse_settings_lambda_keyboard PROPERTIES
+        ENVIRONMENT "SDL_VIDEODRIVER=dummy;SDL_AUDIODRIVER=dummy;ASAN_OPTIONS=detect_leaks=0:halt_on_error=1"
+        TIMEOUT 30)
     foreach(scenario other secure saved back)
         add_test(NAME muse_settings_xiao_${scenario}
                  COMMAND muse_settings_text_test 172 320 0 1.47 ${scenario})
@@ -809,7 +843,7 @@ if(BUILD_TESTING AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_simulator.py
         # declaration comes first.
         target_include_directories(muse_menu_layout_${lang} PRIVATE
             "${CMAKE_CURRENT_BINARY_DIR}/menu_fakes" tests/settings_fakes compat ../tests/link_fakes
-            "${MUSE_COMPONENT_DIR}"
+            "${MUSE_COMPONENT_DIR}" "${MUSE_COMPONENT_DIR}/../lambda_fonts"
         )
         target_compile_definitions(muse_menu_layout_${lang} PRIVATE _POSIX_C_SOURCE=200809L)
         if(lang STREQUAL "vi")
@@ -840,6 +874,39 @@ if(BUILD_TESTING AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_simulator.py
             add_test(NAME muse_settings_menu_${lang}_${size} COMMAND muse_menu_layout_${lang} ${wh})
         endforeach()
     endforeach()
+    add_executable(muse_menu_layout_lambda
+        tests/menu_layout_harness.c
+        "${CMAKE_CURRENT_BINARY_DIR}/menu_fakes/muse_call_stubs.c"
+        "${MUSE_COMPONENT_DIR}/muse_lang.c"
+        "${MUSE_COMPONENT_DIR}/muse_text.c"
+        "${MUSE_LAMBDA_FONTS_DIR}/lambda_fonts.c"
+        "${MUSE_LAMBDA_FONTS_DIR}/fonts/lambda_font_latin_16.c"
+        "${MUSE_LAMBDA_FONTS_DIR}/fonts/lambda_font_latin_20.c"
+        "${MUSE_LAMBDA_FONTS_DIR}/fonts/lambda_font_tc_16.c"
+        "${MUSE_LAMBDA_FONTS_DIR}/fonts/lambda_font_tc_20.c"
+        "${MUSE_LAMBDA_FONTS_DIR}/fonts/lambda_font_jp_16.c"
+        "${MUSE_LAMBDA_FONTS_DIR}/fonts/lambda_font_jp_20.c"
+        "${MUSE_LAMBDA_FONTS_DIR}/fonts/lambda_font_thai_16.c"
+        "${MUSE_LAMBDA_FONTS_DIR}/fonts/lambda_font_thai_20.c")
+    target_include_directories(muse_menu_layout_lambda PRIVATE
+        "${CMAKE_CURRENT_BINARY_DIR}/menu_fakes" tests/settings_fakes compat ../tests/link_fakes
+        "${MUSE_COMPONENT_DIR}" "${MUSE_COMPONENT_DIR}/../lambda_fonts")
+    target_compile_definitions(muse_menu_layout_lambda PRIVATE
+        _POSIX_C_SOURCE=200809L CONFIG_LAMBDA_FONTS_ENABLE=1)
+    target_compile_options(muse_menu_layout_lambda PRIVATE -Wall -Wextra -Wpedantic)
+    target_link_libraries(muse_menu_layout_lambda PRIVATE ${MUSE_SIM_LVGL_TARGET} ${MUSE_SIM_SDL_TARGET} Threads::Threads m)
+    if(APPLE)
+        target_compile_definitions(muse_menu_layout_lambda PRIVATE _DARWIN_C_SOURCE)
+        target_link_libraries(muse_menu_layout_lambda PRIVATE ${MUSE_SIM_IOKIT_FRAMEWORK})
+    endif()
+    if(MUSE_SIM_WARNINGS_AS_ERRORS)
+        target_compile_options(muse_menu_layout_lambda PRIVATE -Werror)
+    endif()
+    if(MUSE_SIM_SANITIZERS)
+        target_compile_options(muse_menu_layout_lambda PRIVATE -fsanitize=address,undefined -fno-omit-frame-pointer)
+        target_link_options(muse_menu_layout_lambda PRIVATE -fsanitize=address,undefined -fno-omit-frame-pointer)
+    endif()
+    add_test(NAME muse_settings_menu_lambda_320x240 COMMAND muse_menu_layout_lambda 320 240)
     get_property(settings_tests DIRECTORY PROPERTY TESTS)
     list(FILTER settings_tests INCLUDE REGEX "^muse_settings_")
     set_tests_properties(${settings_tests} PROPERTIES ENVIRONMENT "${MUSE_SIM_TEST_ENVIRONMENT}" TIMEOUT 30)

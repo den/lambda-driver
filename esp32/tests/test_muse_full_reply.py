@@ -524,7 +524,7 @@ def band(source: str) -> str:
 
 
 def extract(source: str) -> str:
-    statics = re.search(r"^#if CONFIG_MUSE_SMALL_FULL_REPLY\n#define FULL_REPLY_TOP.*?^#endif\n", source, re.M | re.S)
+    statics = re.search(r"^#if CONFIG_MUSE_SMALL_FULL_REPLY\n#define FULL_REPLY_TOP.*?^static bool s_caption_shown;\n#endif\n", source, re.M | re.S)
     cjk = re.search(r"^#define CJK_BAND_PAD.*?^#endif\n", source, re.M | re.S)
     setup = re.search(r"^#if CONFIG_MUSE_SMALL_FULL_REPLY\n( +if \(!s_long\) \{.*?\n +\}\n)#endif\n", source, re.M | re.S)
     if not statics or not cjk or not setup:

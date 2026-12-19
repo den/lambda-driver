@@ -68,32 +68,48 @@ replies and captions:
   TC otherwise, with JP as the fallback for Han glyphs missing from TC. The
   chain includes the other script fonts after that so mixed lines still draw.
 - `lambda_fonts_script_chain(text, px)` returns only that script fallback
-  chain (NULL for Latin-only text), and `lambda_fonts_script_font(script, px)`
-  returns one script's normalized font chain. They let the live-call subtitle
-  compositor and menu label fallback reuse the same fonts without duplicating
-  script rules.
+  chain (NULL for Latin-only text),
+  `lambda_fonts_resolve_scripts()` / `lambda_fonts_resolve_words()` apply the
+  same rules to pre-scanned script flags or spans (the live-call subtitle
+  band scans its revealed words through the latter).
 - `lambda_fonts_size_for_text_setting(setting)` maps the Text size setting
   order (`MUSE_TEXT_XSMALL`..`MUSE_TEXT_XLARGE`): Extra small and Small are
   16 px, Medium and Large are 20 px, and Extra large is 16 px doubled.
-  `lambda_fonts_line_height(px)` and `lambda_fonts_base_line(px)` report the
-  shared metrics.
+  `lambda_fonts_line_height(px)` reports the shared line height (each font
+  wrapper also reports the normalized base line).
+  `lambda_fonts_style_scaled_label()` applies a mapped font
+  and logical box with the matching `transform_scale` and pivot, used by
+  reply, band, long and Latest Reply labels; `lambda_fonts_pager_*()` holds
+  the caption pager's size and font callback.
+- With `CONFIG_MUSE_EMOJI`, every resolved chain ends in a normalized copy of
+  `muse_font_emoji_16`, so enabling Lambda fonts keeps emoji captions and
+  replies rendering instead of dropping their emoji fallback.
 
-Label-style surfaces (menu, settings, home, status, pairing and Latest Reply)
-keep their existing Montserrat, unscii or panel primary font for Latin text.
-When a label contains Han, kana or Thai, `muse_lang_label_font` in
-`components/muse/muse_lang.c` wraps that primary with the 16 px
+Label-style surfaces (menu, settings, home, status and pairing labels) keep
+their existing Montserrat, unscii or panel primary font for Latin text. When
+a label contains Han, kana or Thai, `lambda_fonts_label_font()` (called from
+the small `muse_lang_label_font` hook) wraps that primary with the 16 px
 `lambda_fonts_script_chain` selected by the text, keeping the primary's line
-height and baseline so rows and layouts still fit.
+height and baseline so rows and layouts still fit. Its bounded cache is
+shared by all labels; if the font or chain-copy cache fills, it returns the
+shared Noto script chain (and logs a warning) rather than silently unwrapping
+the primary and drawing boxes.
+
+Latest Reply's body uses the Noto resolver at the mapped Text size, just like
+replies and captions. Its chrome labels (the "LATEST REPLY" title and "New
+reply" button) keep their unscii-16 primary with the label fallback.
 
 The resolver is compiled only when `CONFIG_LAMBDA_FONTS_ENABLE` is on. With
 the option off, the component registers no sources and the existing Unifont
 and Montserrat reply/caption paths run unchanged. The simulator test target
-`muse_lambda_fonts_test` (`muse_lambda_fonts_{resolver,ui,compact,long,latest,labels,subs}`
-in CTest) checks classification, glyph availability, shared metrics, size
-mapping, paging/layout fit, label fallback, Latest Reply and the live-call
-subtitle band with real LVGL. The subtitle band uses the 20 px resolved chain
-and normalized metrics, and its manual glyph compositor resolves glyphs
-through the fallback chain.
+`muse_lambda_fonts_test` (`muse_lambda_fonts_{resolver,ui,compact,long,latest,labels,subs}`,
+plus Mosaico 480x480 geometry variants in CTest) checks classification, glyph
+availability, shared metrics, size mapping, paging/layout fit, label fallback,
+Latest Reply (including its Extra large new-reply padding), emoji fallback and
+the live-call subtitle band with real LVGL. The subtitle band follows the Text
+size mapping (16 px, 20 px, or 16 px doubled), scales its band and tall label,
+and its manual glyph compositor resolves glyphs through the fallback chain and
+draws the Extra large doubled bitmaps.
 
 ## Coverage
 
@@ -123,7 +139,7 @@ the legacy Unifont CJK font is not compiled or linked. With the full JIS X 0208
 Japanese subset the linked app was 7,522,336 bytes (`0x72c820`), overflowing
 the 6,291,456-byte (`0x600000`) `ota_0` slot by 1,230,880 bytes (`0x12c820`).
 Reducing Japanese to the Joyo set above and rebuilding cleanly gives
-6,042,320 bytes, with 249,136 bytes (3.9%) free in `ota_0`. All four scripts and
+6,043,104 bytes, with 248,352 bytes (3.9%) free in `ota_0`. All four scripts and
 both 16 and 20 px sizes remain in the image.
 
 ## Sources and pinned hashes
