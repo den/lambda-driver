@@ -28,7 +28,10 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / "tools" / "muse" / "gen_lambda_fonts.sh"
-CHARSET = ROOT / "components" / "lambda_fonts" / "charset_tc.txt"
+CHARSETS = (
+    ROOT / "components" / "lambda_fonts" / "charset_tc.txt",
+    ROOT / "components" / "lambda_fonts" / "charset_jp_joyo.txt",
+)
 
 # Each writes its -o file: curl a "font" that isn't the pinned one, npx a font.c.
 TAKE_OUT = '#!/bin/sh\nwhile [ $# -gt 0 ]; do [ "$1" = -o ] && out=$2; shift; done\n'
@@ -59,7 +62,8 @@ class LambdaFontSourceTest(unittest.TestCase):
             shutil.copy(SCRIPT, tree / "tools" / "muse" / SCRIPT.name)
             comp = tree / "components" / "lambda_fonts"
             comp.mkdir(parents=True)
-            shutil.copy(CHARSET, comp / CHARSET.name)
+            for charset in CHARSETS:
+                shutil.copy(charset, comp / charset.name)
             fonts = comp / "fonts"
             fonts.mkdir()
             before = {}

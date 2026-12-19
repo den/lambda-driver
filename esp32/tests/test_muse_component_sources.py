@@ -103,3 +103,16 @@ endfunction()
 
     def test_plain_link_does_not_link_option_support(self):
         self.assertEqual(self.sources(), [])
+
+    def test_lambda_fonts_replace_the_legacy_cjk_fonts(self) -> None:
+        base = dict(CONFIG_MUSE_ENABLED=True, CONFIG_MUSE_VOICE_SESSION=True)
+        with_lambda = self.sources(**base, CONFIG_LAMBDA_FONTS_ENABLE=True,
+                                   CONFIG_MUSE_CJK_FONT=True, CONFIG_MUSE_CJK_FONT_NOTO=True)
+        self.assertNotIn('fonts/muse_font_cjk_16.c', with_lambda)
+        self.assertNotIn('fonts/muse_font_cjk_noto_16.c', with_lambda)
+        with_unifont = self.sources(**base, CONFIG_MUSE_CJK_FONT=True)
+        self.assertIn('fonts/muse_font_cjk_16.c', with_unifont)
+        self.assertNotIn('fonts/muse_font_cjk_noto_16.c', with_unifont)
+        with_noto = self.sources(**base, CONFIG_MUSE_CJK_FONT=True, CONFIG_MUSE_CJK_FONT_NOTO=True)
+        self.assertIn('fonts/muse_font_cjk_noto_16.c', with_noto)
+        self.assertNotIn('fonts/muse_font_cjk_16.c', with_noto)

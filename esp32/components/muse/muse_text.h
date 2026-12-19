@@ -29,7 +29,8 @@ extern "C" {
  * Montserrat's symbols. Text from elsewhere (replies, network names) gets
  * ASCII stand-ins for what they lack: curly quotes become straight ones, an em
  * dash "--", accented letters their plain ones. Emoji go; anything else stays,
- * and with CONFIG_MUSE_CJK_FONT the captions draw CJK from a fallback font.
+ * and with CONFIG_MUSE_CJK_FONT (when CONFIG_LAMBDA_FONTS_ENABLE is off) the
+ * captions draw CJK from a fallback font.
  * With CONFIG_MUSE_LATIN_FONT, captions keep their accented letters too, and
  * with CONFIG_MUSE_EMOJI, the emoji their emoji font has.
  */

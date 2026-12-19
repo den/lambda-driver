@@ -110,19 +110,16 @@ EOF
 # punctuation/fullwidth charset.
 TC_CHARS="$(cat "$COMP/charset_tc.txt")"
 
-# JP: the kanji of JIS X 0208 (rows 16-84); kana, CJK punctuation and
-# fullwidth forms are added as ranges.
-JIS_KANJI=$(python3 -c '
-cps = set()
-for hi in range(0xB0, 0xF5):
-    for lo in range(0xA1, 0xFF):
-        try:
-            ch = bytes([hi, lo]).decode("euc_jp")
-        except UnicodeDecodeError:
-            continue
-        if len(ch) == 1:
-            cps.add(ord(ch))
-print(",".join(hex(c) for c in sorted(cps)))')
+# JP: the 2,136 Joyo kanji plus the four JIS X 0208 forms they replaced
+# (charset_jp_joyo.txt), with kana, CJK punctuation and fullwidth forms added
+# as ranges. Full JIS X 0208 overflowed the Mosaico app slot; see README.md.
+JP_CHARS=$(python3 -c '
+import sys
+chars = set(open(sys.argv[1], encoding="utf-8").read()) - set("\r\n")
+for lo, hi in ((0x3000, 0x303F), (0x3040, 0x30FF), (0xFF00, 0xFFEF)):
+    chars.update(chr(c) for c in range(lo, hi + 1))
+sys.stdout.write("".join(sorted(chars)))
+' "$COMP/charset_jp_joyo.txt")
 
 lv() { # name px notice args...
     name=$1
@@ -147,8 +144,7 @@ done
 
 FONT=NotoSansJP-Medium.otf
 for PX in 16 20; do
-    lv "lambda_font_jp_$PX" "$PX" jp_notice \
-        -r 0x3000-0x303F -r 0x3040-0x30FF -r 0xFF00-0xFFEF -r "$JIS_KANJI"
+    lv "lambda_font_jp_$PX" "$PX" jp_notice --symbols="$JP_CHARS"
 done
 
 FONT=NotoSansThai-Medium.ttf

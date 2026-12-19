@@ -40,10 +40,10 @@
 #include "lambda_fonts.h"
 #endif
 
-#if CONFIG_MUSE_CJK_FONT_NOTO
+#if CONFIG_MUSE_CJK_FONT_NOTO && !CONFIG_LAMBDA_FONTS_ENABLE
 LV_FONT_DECLARE(muse_font_cjk_noto_16)
 #define CJK_FONT muse_font_cjk_noto_16
-#elif CONFIG_MUSE_CJK_FONT
+#elif CONFIG_MUSE_CJK_FONT && !CONFIG_LAMBDA_FONTS_ENABLE
 LV_FONT_DECLARE(muse_font_cjk_16)
 #define CJK_FONT muse_font_cjk_16
 #endif

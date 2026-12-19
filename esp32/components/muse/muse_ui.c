@@ -1148,10 +1148,10 @@ static const lv_font_t *font_pick(const lv_font_t *full, const lv_font_t *compac
     return s_small ? compact : full;
 }
 
-#if CONFIG_MUSE_CJK_FONT_NOTO
+#if CONFIG_MUSE_CJK_FONT_NOTO && !CONFIG_LAMBDA_FONTS_ENABLE
 LV_FONT_DECLARE(muse_font_cjk_noto_16)
 #define CJK_FONT muse_font_cjk_noto_16
-#elif CONFIG_MUSE_CJK_FONT
+#elif CONFIG_MUSE_CJK_FONT && !CONFIG_LAMBDA_FONTS_ENABLE
 LV_FONT_DECLARE(muse_font_cjk_16)
 #define CJK_FONT muse_font_cjk_16
 #endif
@@ -1222,14 +1222,14 @@ static const lv_font_t *latin_caption_font(void)
  * cells wide. */
 static const lv_font_t *caption_font(void)
 {
-#if CONFIG_MUSE_CJK_FONT || CONFIG_MUSE_EMOJI
+#if (CONFIG_MUSE_CJK_FONT && !CONFIG_LAMBDA_FONTS_ENABLE) || CONFIG_MUSE_EMOJI
     static lv_font_t font;
     if (!font.get_glyph_dsc) {
         font = lv_font_unscii_16;
 #if CONFIG_MUSE_EMOJI
         font.fallback = &muse_font_emoji_16;
 #endif
-#if CONFIG_MUSE_CJK_FONT
+#if CONFIG_MUSE_CJK_FONT && !CONFIG_LAMBDA_FONTS_ENABLE
         font.fallback = &CJK_FONT;
 #if CONFIG_MUSE_LATIN_FONT || CONFIG_MUSE_EMOJI
         static lv_font_t cjk;   /* and a copy of that for accented letters and emoji among CJK */
@@ -1312,7 +1312,7 @@ static const lv_font_t *caption_font_for(const char *text)
 #endif
 
 #if CONFIG_LAMBDA_FONTS_ENABLE || CONFIG_MUSE_CJK_FONT || CONFIG_MUSE_LATIN_FONT
-#if CONFIG_MUSE_CJK_FONT
+#if CONFIG_MUSE_CJK_FONT && !CONFIG_LAMBDA_FONTS_ENABLE
 #define CJK_BAND_PAD 6          /* px each side of a CJK caption on a small screen */
 #define CJK_LINE_SPACE 4
 static int s_cjk_lines;         /* lines of CJK the small screen's caption band holds */
@@ -1347,7 +1347,7 @@ static void set_caption_font(const char *caption)
         return;
     }
 #endif
-#if CONFIG_MUSE_CJK_FONT
+#if CONFIG_MUSE_CJK_FONT && !CONFIG_LAMBDA_FONTS_ENABLE
     if (muse_text_has_cjk(caption)) {
         int lines = s_cjk_lines;
         int line_h = lv_font_get_line_height(caption_font());
@@ -2785,7 +2785,7 @@ static void build_screen(void)
         lv_label_set_long_mode(s_caption_lbl, LV_LABEL_LONG_MODE_DOTS);
         /* Touch screens need the caption above the navigation dots too. */
         lv_obj_align(s_caption_lbl, LV_ALIGN_BOTTOM_MID, 0, SMALL_BAND_Y);
-#if CONFIG_MUSE_CJK_FONT
+#if CONFIG_MUSE_CJK_FONT && !CONFIG_LAMBDA_FONTS_ENABLE
         /* CJK doesn't fit unscii-8's cell, so a reply with CJK in it fills the
          * band in the 16 px caption font instead: one line at a time, or two
          * on a landscape screen with the height for them, such as the
