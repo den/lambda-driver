@@ -16,7 +16,7 @@ Use `gh -R den/lambda-driver` for all operations. Running `gh` in this clone wit
 - **Apply / remove labels**: `gh -R den/lambda-driver issue edit <number> --add-label "..."` / `--remove-label "..."`
 - **Close**: post the explanation with `gh -R den/lambda-driver issue comment <number> --body "..."`, then `gh -R den/lambda-driver issue close <number>`. On an already-closed issue, `gh issue close --comment` drops the comment and still exits 0.
 
-Before the first issue create of a session, verify the target with `gh -R den/lambda-driver repo view --json nameWithOwner`; it must print `den/lambda-driver`.
+Before the first issue create of a session, verify the target with `gh repo view den/lambda-driver --json nameWithOwner`; it must print `den/lambda-driver`.
 
 ## Pull requests as a triage surface
 

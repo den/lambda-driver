@@ -28,8 +28,8 @@ adding long-lived tasks or heap on the board, or before accepting a flash.
 
 Mosaico uses the built-in avatar only. The avatar sync and clip playback
 options are off in the personal overlay, and `CONFIG_MUSE_STATIC_BUFFERS_IN_PSRAM`
-is off. The motion worker's 48 KiB `MOTION_SRAM_MIN` blocks clips after the
-avatar loads (`@avatar_motion` shows `coverage: 63`, `frames: 0`, `failed: false`
+is off. The motion worker's 48 KiB `MOTION_SRAM_MIN` blocks clips after the avatar
+loads (`@avatar_motion` shows `coverage: 63`, `frames: 0`, `failed: false`
 with no log line). Static buffers raised free DMA to about 54 KiB at boot, and
 a Mosaico-specific 40 KiB floor with a pre-task guard made playback work (301
 frames, no errors), but left limited internal-memory headroom and added PSRAM,
@@ -75,7 +75,20 @@ cd ~/mosaico/esp-mosaico-vibe
 python3 mosaico.py iris rpc 19778 1 --payload '>mp3test'
 ```
 
-`esp32/tools/muse/iris_bench.py line '>word'` uses the same RPC path.
+`esp32/tools/muse/iris_bench.py line '>word'` uses the same RPC path. The
+`line` command reports only whether the console took the word; read the `@...`
+answer from the log snapshot:
+
+```sh
+cd ~/mosaico/esp-mosaico-vibe
+python3 mosaico.py iris logs --snapshot --timeout 5
+```
+
+Useful answers: `>avatar` reports source, status, and image size;
+`>avatar.motion` reports coverage, clip, running state, and frames. The
+`link.heartbeat` memory fields are KiB: `int=free/largest min=low` and
+`dma=free/largest`. A `muse_audio: audio unavailable` line or
+`DMA-capable RAM is short` means internal DMA memory is exhausted.
 
 ## Bad flash / recovery
 

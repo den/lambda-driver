@@ -62,6 +62,9 @@ cd esp32 && MUSE_CJK=1 tools/muse/board.sh flash mosaico
 - After `/grilling` or another design interview, treat answers to round
   questions as input, not approval. Ask one explicit confirmation of the
   shared understanding before editing or building.
+- For a fork feature or build-policy change, run `/to-spec` first to open the
+  spec issue in `den/lambda-driver`, then implement with `/implement-spec`. See
+  `docs/agents/issue-tracker.md` for tracker commands.
 
 ## Device and build-log skills
 
