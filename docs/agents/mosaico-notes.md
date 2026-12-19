@@ -24,6 +24,19 @@ adding long-lived tasks or heap on the board, or before accepting a flash.
 - Host tests use fakes and do not model real internal-RAM fragmentation or DMA
   allocation. Always verify on hardware after flashing.
 
+## Animated avatar clips (currently disabled)
+
+Mosaico uses the built-in avatar only. The avatar sync and clip playback
+options are off in the personal overlay, and `CONFIG_MUSE_STATIC_BUFFERS_IN_PSRAM`
+is off. The motion worker's 48 KiB `MOTION_SRAM_MIN` blocks clips after the
+avatar loads (`@avatar_motion` shows `coverage: 63`, `frames: 0`, `failed: false`
+with no log line). Static buffers raised free DMA to about 54 KiB at boot, and
+a Mosaico-specific 40 KiB floor with a pre-task guard made playback work (301
+frames, no errors), but left limited internal-memory headroom and added PSRAM,
+CPU, and power costs. See
+[the avatar clip memory note](../research/mosaico-avatar-animations.md) before
+re-enabling clips on this board.
+
 ## Post-flash smoke check
 
 From the repo root or `esp32/`:

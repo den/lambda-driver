@@ -1750,10 +1750,11 @@ class LambdaTtsBuildConfig(unittest.TestCase):
             "session tasks to PSRAM and crash-loops this board; lambda_tts allocates "
             "its own worker stacks in PSRAM")
 
-    def test_overlay_enables_avatar_clips_without_pack_path_or_key(self) -> None:
+    def test_overlay_keeps_builtin_avatar_only(self) -> None:
         overlay = parse_overlay(ROOT / "devices" / "sdkconfig.lambda-driver")
-        self.assertEqual(overlay.get("CONFIG_MUSE_AVATAR_SYNC"), "y")
-        self.assertEqual(overlay.get("CONFIG_MUSE_AVATAR_ANIMATIONS"), "y")
+        self.assertNotEqual(overlay.get("CONFIG_MUSE_AVATAR_SYNC"), "y")
+        self.assertNotEqual(overlay.get("CONFIG_MUSE_AVATAR_ANIMATIONS"), "y")
+        self.assertNotEqual(overlay.get("CONFIG_MUSE_STATIC_BUFFERS_IN_PSRAM"), "y")
         self.assertNotIn("CONFIG_MUSE_AVATAR_ANIMATIONS_PACK", overlay)
         self.assertNotIn("CONFIG_LAMBDA_TTS_AZURE_KEY", overlay)
 

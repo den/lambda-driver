@@ -87,15 +87,17 @@ and removals.
 
 ## Consequences
 
-- The avatar clip pack path lives in
-  `~/.config/lambda-driver/sdkconfig.personal`. `LAMBDA_DRIVER_FRAGMENT` names
-  another file; an empty value disables it. The pack stays outside the
-  repository and is embedded in firmware, so images built with it contain the
-  personal avatar. Clearing the avatar, unpairing, or a factory reset does not
-  remove it.
-- The built-in avatar clip pack is unbound from any stored avatar identity. It
-  keeps playing its clips after a daily avatar update until the pack and
-  firmware are rebuilt. Mosaico has no runtime pack installation path.
+- Mosaico builds the built-in avatar only. Avatar sync, avatar clip playback,
+  and `CONFIG_MUSE_STATIC_BUFFERS_IN_PSRAM` are off in the personal overlay.
+  Playback required a Mosaico-specific 40 KiB motion SRAM floor and left
+  limited internal DMA headroom with extra PSRAM, CPU, and power costs. See
+  [Mosaico animated avatar clips: memory findings](../research/mosaico-avatar-animations.md).
+- The **Personal sdkconfig fragment** remains the place for machine-local
+  settings outside git. `LAMBDA_DRIVER_FRAGMENT` names another file; an empty
+  value disables it. The avatar clip pack path is commented out there for now;
+  if clips are re-enabled, the pack stays outside the repository and is
+  embedded in firmware, so a **Built-in avatar clip pack** remains after
+  clearing the avatar, unpairing, or a factory reset.
 - Changing or removing settings in the **Personal sdkconfig fragment** updates
   a kept build directory's generated `sdkconfig` on the next build, with the
   first-run gap described above.
