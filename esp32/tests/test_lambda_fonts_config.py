@@ -28,6 +28,12 @@ class LambdaFontsConfigTest(unittest.TestCase):
         overlay = (ROOT / "devices" / "sdkconfig.lambda-driver").read_text(encoding="utf-8")
         self.assertIn("CONFIG_LAMBDA_FONTS_ENABLE=y", overlay.splitlines())
 
+    def test_component_manifest_uses_kconfig_bool_condition(self) -> None:
+        # ESP-IDF's component manager evaluates this Kconfig bool as True/False;
+        # the string form ("y") is rejected as an invalid boolean in "if".
+        manifest = (ROOT / "components" / "lambda_fonts" / "idf_component.yml").read_text(encoding="utf-8")
+        self.assertIn('if: "$CONFIG{LAMBDA_FONTS_ENABLE} == True"', manifest)
+
 
 if __name__ == "__main__":
     unittest.main()

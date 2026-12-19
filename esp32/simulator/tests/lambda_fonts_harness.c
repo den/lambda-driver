@@ -48,6 +48,16 @@ static const char *const SAMPLE_JP = "こんにちは世界、今日はいい天
 static const char *const SAMPLE_TH = "สวัสดีครับ วันนี้อากาศดี";
 static const char *const SAMPLE_LATIN = "Hello 123! cafe";
 
+static bool dummy_get_glyph_dsc(const lv_font_t *font, lv_font_glyph_dsc_t *dsc, uint32_t letter, uint32_t next)
+{
+    (void)font;
+    (void)dsc;
+    (void)letter;
+    (void)next;
+    return false;
+}
+static lv_font_t dummies[64];
+
 static uint32_t decode_cp(const char **text)
 {
     const unsigned char *u = (const unsigned char *)*text;
@@ -93,17 +103,7 @@ static uintptr_t resolved_for(const lv_font_t *font, uint32_t cp)
 static void check_shared_metrics(int px, int line, int base)
 {
     assert(lambda_fonts_line_height(px) == line);
-    assert(lambda_fonts_base_line(px) == base);
-    static const lambda_fonts_script_t SCRIPTS[] = {
-        LAMBDA_FONTS_SCRIPT_LATIN, LAMBDA_FONTS_SCRIPT_TC,
-        LAMBDA_FONTS_SCRIPT_JP, LAMBDA_FONTS_SCRIPT_THAI,
-    };
-    for (size_t i = 0; i < sizeof(SCRIPTS) / sizeof(SCRIPTS[0]); i++) {
-        const lv_font_t *f = lambda_fonts_script_font(SCRIPTS[i], px);
-        assert(f);
-        assert(f->line_height == line);
-        assert(f->base_line == base);
-    }
+    assert(lambda_fonts_resolve("", px)->base_line == base);
     static const char *const SAMPLES[] = { SAMPLE_TC, SAMPLE_JP, SAMPLE_TH, SAMPLE_LATIN };
     for (size_t i = 0; i < sizeof(SAMPLES) / sizeof(SAMPLES[0]); i++) {
         const lv_font_t *f = lambda_fonts_resolve(SAMPLES[i], px);
@@ -151,14 +151,14 @@ static void test_resolver(void)
     const lv_font_t *f_jp = lambda_fonts_resolve(SAMPLE_JP, 16);
     const lv_font_t *f_th = lambda_fonts_resolve(SAMPLE_TH, 16);
     const lv_font_t *f_la = lambda_fonts_resolve(SAMPLE_LATIN, 16);
-    assert(resolved_for(f_tc, 0x4F60) == (uintptr_t)lambda_fonts_script_font(LAMBDA_FONTS_SCRIPT_TC, 16));
-    assert(resolved_for(f_jp, 0x3053) == (uintptr_t)lambda_fonts_script_font(LAMBDA_FONTS_SCRIPT_JP, 16));
-    assert(resolved_for(f_th, 0x0E2A) == (uintptr_t)lambda_fonts_script_font(LAMBDA_FONTS_SCRIPT_THAI, 16));
+    assert(resolved_for(f_tc, 0x4F60) == (uintptr_t)lambda_fonts_script_chain(SAMPLE_TC, 16));
+    assert(resolved_for(f_jp, 0x3053) == (uintptr_t)lambda_fonts_script_chain(SAMPLE_JP, 16));
+    assert(resolved_for(f_th, 0x0E2A) == (uintptr_t)lambda_fonts_script_chain(SAMPLE_TH, 16));
     assert(resolved_for(f_la, 'H') == (uintptr_t)lambda_fonts_resolve("", 16));
 
     /* The reduced JP subset covers the Joyo kanji and the four JIS X 0208
      * replacement forms, plus kana and CJK punctuation/fullwidth forms. */
-    const lv_font_t *f_jp_kanji = lambda_fonts_script_font(LAMBDA_FONTS_SCRIPT_JP, 16);
+    const lv_font_t *f_jp_kanji = lambda_fonts_script_chain(SAMPLE_JP, 16);
     check_glyphs(f_jp_kanji, "常用漢字、鍵と鬱、叱填剥頬𠮟塡剝頰");
     assert(resolved_for(f_jp_kanji, 0x9375) == (uintptr_t)f_jp_kanji);   /* 鍵 */
     assert(resolved_for(f_jp_kanji, 0x9B31) == (uintptr_t)f_jp_kanji);   /* 鬱 */
@@ -196,6 +196,41 @@ static void test_resolver(void)
     }
     lv_draw_buf_destroy(draw_buf);
 
+    /* Thai combining marks keep the generated static positions (zero advance,
+     * placed back over the base letter rather than on their own cell). */
+    const lv_font_t *f_th_marks = lambda_fonts_resolve(SAMPLE_TH, 16);
+    static const struct {
+        uint32_t cp;
+        int box_w, box_h, ofs_x, ofs_y;
+    } THAI_MARKS[] = {
+        { 0x0E31, 7, 4, -6, 9 },   /* mai han-akat */
+        { 0x0E34, 8, 3, -9, 9 },   /* sara i */
+        { 0x0E48, 3, 4, -4, 10 },  /* mai ek */
+    };
+    for (size_t i = 0; i < sizeof(THAI_MARKS) / sizeof(THAI_MARKS[0]); i++) {
+        lv_font_glyph_dsc_t g;
+        assert(lv_font_get_glyph_dsc(f_th_marks, &g, THAI_MARKS[i].cp, 0));
+        assert(!g.is_placeholder);
+        assert(g.adv_w == 0 && g.box_w == THAI_MARKS[i].box_w && g.box_h == THAI_MARKS[i].box_h &&
+               g.ofs_x == THAI_MARKS[i].ofs_x && g.ofs_y == THAI_MARKS[i].ofs_y);
+    }
+
+    /* CONFIG_MUSE_EMOJI stays reachable after the Lambda script chains, and
+     * through wrapped UI labels too. */
+    static const char *const EMOJI_TEXT = "Done \xE2\x9C\x85";
+    for (int px = 16; px <= 20; px += 4) {
+        const lv_font_t *fe = lambda_fonts_resolve(EMOJI_TEXT, px);
+        lv_font_glyph_dsc_t g;
+        assert(lv_font_get_glyph_dsc(fe, &g, 0x2705, 0));
+        assert(!g.is_placeholder && g.resolved_font && g.format == LV_FONT_GLYPH_FORMAT_IMAGE);
+        assert(g.resolved_font->line_height == lambda_fonts_line_height(px));
+        assert(g.resolved_font->base_line == lambda_fonts_resolve("", px)->base_line);
+        const lv_font_t *fl = lambda_fonts_label_font("你好 \xE2\x9C\x85", &lv_font_unscii_16);
+        assert(fl != &lv_font_unscii_16);
+        assert(lv_font_get_glyph_dsc(fl, &g, 0x2705, 0));
+        assert(!g.is_placeholder && g.resolved_font && g.format == LV_FONT_GLYPH_FORMAT_IMAGE);
+    }
+
     /* Existing UI primaries gain only the Noto script fallback: Latin text
      * returns the primary unchanged, CJK/Thai text wraps it with the #11
      * chain while keeping the primary's metrics. */
@@ -221,10 +256,10 @@ static void test_resolver(void)
             assert(f != base);
             assert(f->line_height == base->line_height);
             assert(f->base_line == base->base_line);
-            assert(f->fallback == lambda_fonts_script_chain(CASES[k].text, 16));
-            assert(resolved_for(f, CASES[k].cp) ==
-                   (uintptr_t)lambda_fonts_script_font(CASES[k].script, 16));
-            assert(resolved_for(f, 'H') != (uintptr_t)lambda_fonts_script_font(CASES[k].script, 16));
+            const lv_font_t *want = lambda_fonts_script_chain(CASES[k].text, 16);
+            assert(f->fallback == want);
+            assert(resolved_for(f, CASES[k].cp) == (uintptr_t)want);
+            assert(resolved_for(f, 'H') != (uintptr_t)want);
             assert(muse_lang_label_font(CASES[k].text, f) == f);
             /* Mixed Latin and script text: Latin stays on the primary, the
              * script glyph comes from the selected Noto chain. */
@@ -234,6 +269,26 @@ static void test_resolver(void)
             assert(m == f);
         }
     }
+
+    /* A full label-font cache still returns a working scripted fallback, not
+     * the unwrapped primary font. */
+    for (int i = 0; i < 64; i++) {
+        dummies[i].get_glyph_dsc = dummy_get_glyph_dsc;
+    }
+    const lv_font_t *want_tc = lambda_fonts_script_chain(SAMPLE_TC, 16);
+    bool exhausted = false;
+    for (int i = 0; i < 64; i++) {
+        const lv_font_t *f = lambda_fonts_label_font(SAMPLE_TC, &dummies[i]);
+        if (f == want_tc) {
+            assert(resolved_for(f, 0x4F60) == (uintptr_t)want_tc);
+            exhausted = true;
+            break;
+        }
+        assert(f != &dummies[i]);
+        assert(resolved_for(f, 0x4F60) == (uintptr_t)want_tc);
+    }
+    assert(exhausted);
+
     lv_deinit();
     printf("resolver: TC/JP/TH/Latin classification, shared metrics and glyphs OK\n");
 }
@@ -323,7 +378,7 @@ static void test_ui(void)
             const lv_font_t *font = lv_obj_get_style_text_font(s_reply_lbl, 0);
             assert(font == lambda_fonts_resolve(SAMPLES[k], sz.px));
             assert(font->line_height == lambda_fonts_line_height(sz.px));
-            assert(font->base_line == lambda_fonts_base_line(sz.px));
+            assert(font->base_line == lambda_fonts_resolve("", sz.px)->base_line);
             assert(lv_obj_get_style_transform_scale_x(s_reply_lbl, 0) == sz.scale * 256);
             check_glyphs(font, SAMPLES[k]);
             const answer_layout_t *l = &s_answers[ANSWER_READ];
@@ -348,27 +403,48 @@ static void test_ui(void)
         }
     }
 
-    /* Status captions in the full layout use Noto 16 px, with enough height
-     * for its normalized line height. */
-    muse_settings_set_text_size(MUSE_TEXT_MEDIUM);
-    for (size_t k = 0; k < sizeof(SAMPLES) / sizeof(SAMPLES[0]); k++) {
-        show(SAMPLES[k], false, t += 0.1f);
-        assert(s_answer < 0);
-        const lv_font_t *font = lv_obj_get_style_text_font(s_caption_lbl, 0);
-        assert(font == lambda_fonts_resolve(SAMPLES[k], 16));
-        assert(font->line_height == lambda_fonts_line_height(16));
-        assert(lv_obj_get_height(s_caption_lbl) >= font->line_height);
-        check_glyphs(font, SAMPLES[k]);
-        if (k == 2) {
-            /* Caption folding keeps Thai combining marks. */
-            assert(strstr(lv_label_get_text(s_caption_lbl), "สวัสดีครับ") != NULL);
+    /* Status captions follow the Text size mapping across scripts, with
+     * enough height for the mapped font's normalized line height. */
+    for (int setting = MUSE_TEXT_XSMALL; setting <= MUSE_TEXT_XLARGE; setting++) {
+        muse_settings_set_text_size(setting);
+        lambda_fonts_size_t sz = lambda_fonts_size_for_text_setting(setting);
+        for (size_t k = 0; k < sizeof(SAMPLES) / sizeof(SAMPLES[0]); k++) {
+            show(SAMPLES[k], false, t += 0.1f);
+            assert(s_answer < 0);
+            const lv_font_t *font = lv_obj_get_style_text_font(s_caption_lbl, 0);
+            assert(font == lambda_fonts_resolve(SAMPLES[k], sz.px));
+            assert(font->line_height == lambda_fonts_line_height(sz.px));
+            assert(lv_obj_get_height(s_caption_lbl) >= font->line_height);
+            check_glyphs(font, SAMPLES[k]);
+            if (k == 2) {
+                /* Caption folding keeps Thai combining marks. */
+                assert(strstr(lv_label_get_text(s_caption_lbl), "สวัสดีครับ") != NULL);
+            }
         }
     }
-    /* The heard band is the 16 px Noto chain too. */
+    /* Heard replies follow the same mapping; the band's height fits three
+     * lines of the mapped font (magnified for Extra large). */
     sim_services_set_speaker(true);
-    show(SAMPLE_TC, true, t += 0.1f);
-    assert(s_answer == ANSWER_HEARD);
-    assert(lv_obj_get_style_text_font(s_reply_lbl, 0) == lambda_fonts_resolve(SAMPLE_TC, 16));
+    for (int setting = MUSE_TEXT_XSMALL; setting <= MUSE_TEXT_XLARGE; setting++) {
+        muse_settings_set_text_size(setting);
+        lambda_fonts_size_t sz = lambda_fonts_size_for_text_setting(setting);
+        for (size_t k = 0; k < sizeof(SAMPLES) / sizeof(SAMPLES[0]); k++) {
+            show(SAMPLES[k], true, t += 0.1f);
+            assert(s_answer == ANSWER_HEARD);
+            const answer_layout_t *l = &s_answers[ANSWER_HEARD];
+            const lv_font_t *font = lv_obj_get_style_text_font(s_reply_lbl, 0);
+            assert(font == lambda_fonts_resolve(SAMPLES[k], sz.px));
+            assert(l->scale == sz.scale);
+            assert(lv_obj_get_style_transform_scale_x(s_reply_lbl, 0) == l->scale * 256);
+            assert(lv_obj_get_style_transform_scale_y(s_reply_lbl, 0) == l->scale * 256);
+            assert(font->line_height == lambda_fonts_line_height(sz.px));
+            check_glyphs(font, SAMPLES[k]);
+            lv_point_t size;
+            lv_text_get_size(&size, lv_label_get_text(s_reply_lbl), font, 0, CAPTION_LINE_SPACE,
+                             l->w / l->scale, LV_TEXT_FLAG_NONE);
+            assert(size.y <= l->h / l->scale);
+        }
+    }
 
     /* State/menu labels keep Montserrat as their primary font. */
     show("", false, t += 0.1f);
@@ -377,6 +453,37 @@ static void test_ui(void)
     assert(muse_lang_label_font("Settings", &lv_font_montserrat_20) == &lv_font_montserrat_20);
     lv_deinit();
     printf("ui: read/heard/status captions, text sizes, paging and unchanged UI fonts OK\n");
+}
+
+static void test_ui_band(void)
+{
+    muse_board_t board = *sim_board_get();
+    board.touch = false;
+    init_ui(&board);
+    assert(!s_home && s_caption_w > 0 && s_caption_h > 0);
+    float t = 1.0f;
+    static const char *const SAMPLES[] = { SAMPLE_TC, SAMPLE_JP, SAMPLE_TH, SAMPLE_LATIN };
+    for (int setting = MUSE_TEXT_XSMALL; setting <= MUSE_TEXT_XLARGE; setting++) {
+        muse_settings_set_text_size(setting);
+        lambda_fonts_size_t sz = lambda_fonts_size_for_text_setting(setting);
+        for (size_t k = 0; k < sizeof(SAMPLES) / sizeof(SAMPLES[0]); k++) {
+            show(SAMPLES[k], false, t += 0.1f);
+            assert(s_answer < 0);
+            const lv_font_t *font = lv_obj_get_style_text_font(s_caption_lbl, 0);
+            assert(font == lambda_fonts_resolve(SAMPLES[k], sz.px));
+            assert(lv_obj_get_style_transform_scale_x(s_caption_lbl, 0) == sz.scale * 256);
+            assert(lv_obj_get_style_transform_scale_y(s_caption_lbl, 0) == sz.scale * 256);
+            assert(lv_obj_get_height(s_caption_lbl) * sz.scale <= s_caption_h);
+            assert(lv_obj_get_height(s_caption_lbl) * sz.scale + sz.scale > s_caption_h - sz.scale);
+            lv_point_t size;
+            lv_text_get_size(&size, lv_label_get_text(s_caption_lbl), font, 0, CAPTION_LINE_SPACE,
+                             lv_obj_get_width(s_caption_lbl), LV_TEXT_FLAG_NONE);
+            assert(size.y * sz.scale <= s_caption_h);
+            check_glyphs(font, SAMPLES[k]);
+        }
+    }
+    lv_deinit();
+    printf("ui_band: full-layout caption band follows text sizes OK\n");
 }
 
 static void test_compact(void)
@@ -391,14 +498,20 @@ static void test_compact(void)
 
     static const char *const SAMPLES[] = { SAMPLE_TC, SAMPLE_JP, SAMPLE_TH, SAMPLE_LATIN };
     float t = 1.0f;
-    for (size_t k = 0; k < sizeof(SAMPLES) / sizeof(SAMPLES[0]); k++) {
-        show(SAMPLES[k], false, t += 0.1f);
-        assert(s_answer < 0 && !s_full_reply);
-        const lv_font_t *font = lv_obj_get_style_text_font(s_caption_lbl, 0);
-        assert(font == lambda_fonts_resolve(SAMPLES[k], 16));
-        assert(font->line_height == lambda_fonts_line_height(16));
-        assert(lv_obj_get_height(s_caption_lbl) >= font->line_height);
-        check_glyphs(font, SAMPLES[k]);
+    for (int setting = MUSE_TEXT_XSMALL; setting <= MUSE_TEXT_XLARGE; setting++) {
+        muse_settings_set_text_size(setting);
+        lambda_fonts_size_t sz = lambda_fonts_size_for_text_setting(setting);
+        for (size_t k = 0; k < sizeof(SAMPLES) / sizeof(SAMPLES[0]); k++) {
+            show(SAMPLES[k], false, t += 0.1f);
+            assert(s_answer < 0 && !s_full_reply);
+            const lv_font_t *font = lv_obj_get_style_text_font(s_caption_lbl, 0);
+            assert(font == lambda_fonts_resolve(SAMPLES[k], sz.px));
+            assert(font->line_height == lambda_fonts_line_height(sz.px));
+            assert(lv_obj_get_style_transform_scale_x(s_caption_lbl, 0) == sz.scale * 256);
+            assert(lv_obj_get_style_transform_scale_y(s_caption_lbl, 0) == sz.scale * 256);
+            assert(lv_obj_get_height(s_caption_lbl) >= font->line_height);
+            check_glyphs(font, SAMPLES[k]);
+        }
     }
 
     char longbuf[1024];
@@ -431,11 +544,13 @@ static void test_compact(void)
                          s_full_reply_h / ((lv_font_get_line_height(font) + CAPTION_LINE_SPACE) * sz.scale), sz.scale);
         }
     }
-    /* Turning the reply off restores the band's compact Noto font. */
+    /* Turning the reply off restores the band's compact Noto font at the
+     * current Extra large mapping (16 px doubled). */
     show(SAMPLES[0], false, t += 0.1f);
     assert(!s_full_reply);
     const lv_font_t *band = lv_obj_get_style_text_font(s_caption_lbl, 0);
     assert(band == lambda_fonts_resolve(SAMPLES[0], 16));
+    assert(lv_obj_get_style_transform_scale_x(s_caption_lbl, 0) == 512);
     lv_deinit();
     printf("compact: band captions, full-screen sizes and paging OK\n");
 }
@@ -502,7 +617,7 @@ static void test_latest(void)
             const lv_font_t *font = lv_obj_get_style_text_font(s_label, 0);
             assert(font == lambda_fonts_resolve(SAMPLES[k], sz.px));
             assert(font->line_height == lambda_fonts_line_height(sz.px));
-            assert(font->base_line == lambda_fonts_base_line(sz.px));
+            assert(font->base_line == lambda_fonts_resolve("", sz.px)->base_line);
             assert(lv_obj_get_style_transform_scale_x(s_label, 0) == sz.scale * 256);
             assert(lv_obj_get_width(s_label) == 308 / sz.scale);
             check_glyphs(font, SAMPLES[k]);
@@ -528,6 +643,37 @@ static void test_latest(void)
     int label_h = lv_obj_get_height(s_label);
     int scroll_bottom = lv_obj_get_scroll_bottom(s_scroll);
     assert(scroll_bottom >= 2 * label_h - lv_obj_get_height(s_scroll) - 8);
+
+    /* A taller "New reply" transition at Extra large recomputes the bottom
+     * scroll padding for the doubled label, so its last line stays reachable. */
+    muse_settings_set_text_size(MUSE_TEXT_XLARGE);
+    muse_review_forget();
+    char oldbuf[128];
+    snprintf(oldbuf, sizeof(oldbuf), "%s", SAMPLE_TC);
+    muse_review_store(muse_review_turn(), oldbuf);
+    lv_tileview_set_tile(s_tv, muse_latest_reply_tile(), LV_ANIM_OFF);
+    muse_latest_reply_tick();
+    lv_obj_update_layout(lv_screen_active());
+    int old_label_h = lv_obj_get_height(s_label);
+    char taller[1024];
+    long_text(SAMPLE_TC, taller, sizeof(taller));
+    muse_review_store(muse_review_turn(), taller);
+    muse_latest_reply_tick();
+    assert(!lv_obj_has_flag(s_new, LV_OBJ_FLAG_HIDDEN));
+    lv_obj_send_event(s_new, LV_EVENT_CLICKED, NULL);
+    assert(s_transition);
+    lv_obj_update_layout(lv_screen_active());
+    int new_label_h = lv_obj_get_height(s_label);
+    assert(new_label_h > old_label_h);
+    assert(s_applied_scale == 2);
+    assert(lv_obj_get_style_pad_bottom(s_scroll, 0) == 4 + new_label_h);
+    finish_transition(NULL);
+    lv_obj_update_layout(lv_screen_active());
+    assert(lv_obj_get_style_pad_bottom(s_scroll, 0) == 4 + new_label_h);
+    lv_obj_scroll_to_y(s_scroll, 0, LV_ANIM_OFF);
+    lv_obj_update_layout(s_scroll);
+    assert(lv_obj_get_scroll_bottom(s_scroll) >=
+           2 * new_label_h + 4 - lv_obj_get_height(s_scroll));
     lv_deinit();
     printf("latest: Latest Reply fonts, sizes and layout fit OK\n");
 }
@@ -555,14 +701,18 @@ static void check_wrapped_glyphs(const lv_font_t *font, const char *text)
     const char *p = text;
     while (*p) {
         uint32_t cp = decode_cp(&p);
-        if (cp < 0x20) {
+        if (cp <= 0x20) {
             continue;
         }
         lv_font_glyph_dsc_t g;
         assert(lv_font_get_glyph_dsc(font, &g, cp, 0));
+        if (!(g.box_w > 0 && g.box_h > 0)) {
+            fprintf(stderr, "wrapped glyph U+%04X in %s has box %dx%d\n", (unsigned)cp, text,
+                    (int)g.box_w, (int)g.box_h);
+            abort();
+        }
         assert(!g.is_placeholder);
         assert(g.resolved_font != NULL);
-        assert(g.box_w > 0 && g.box_h > 0);
     }
 }
 
@@ -586,13 +736,39 @@ static void test_labels(void)
     assert(state_font->line_height == lv_font_get_line_height(&lv_font_montserrat_20));
     assert(state_font->base_line == (&lv_font_montserrat_20)->base_line);
     assert(resolved_for(state_font, 0x9700) ==
-           (uintptr_t)lambda_fonts_script_font(LAMBDA_FONTS_SCRIPT_TC, 16));
+           (uintptr_t)lambda_fonts_script_chain("需要批准", 16));
     check_wrapped_glyphs(state_font, "需要批准");
     assert(lv_obj_get_height(s_state_lbl) >= lv_font_get_line_height(state_font));
     muse_state_set_presence(MUSE_PRESENCE_IDLE, "online");
     update_status(MUSE_MODE_IDLE, t += 0.1f);
     lv_obj_update_layout(lv_screen_active());
     assert(lv_obj_get_style_text_font(s_state_lbl, 0) == &lv_font_montserrat_20);
+
+    /* Japanese (with kana) and Thai status labels pick their script chain too. */
+    static const struct {
+        const char *text;
+        lambda_fonts_script_t script;
+        uint32_t cp;
+    } MORE_LABELS[] = {
+        { "こんにちは", LAMBDA_FONTS_SCRIPT_JP, 0x3053 },
+        { "สวัสดี", LAMBDA_FONTS_SCRIPT_THAI, 0x0E2A },
+    };
+    for (size_t i = 0; i < sizeof(MORE_LABELS) / sizeof(MORE_LABELS[0]); i++) {
+        muse_state_set_presence(MUSE_PRESENCE_APPROVAL, MORE_LABELS[i].text);
+        update_status(MUSE_MODE_IDLE, t += 0.1f);
+        lv_obj_update_layout(lv_screen_active());
+        const lv_font_t *f = lv_obj_get_style_text_font(s_state_lbl, 0);
+        assert(f != &lv_font_montserrat_20);
+        assert(f->line_height == lv_font_get_line_height(&lv_font_montserrat_20));
+        assert(f->base_line == (&lv_font_montserrat_20)->base_line);
+        assert(resolved_for(f, MORE_LABELS[i].cp) ==
+               (uintptr_t)lambda_fonts_script_chain(MORE_LABELS[i].text, 16));
+        check_wrapped_glyphs(f, MORE_LABELS[i].text);
+        assert(lv_obj_get_height(s_state_lbl) >= lv_font_get_line_height(f));
+    }
+    muse_state_set_presence(MUSE_PRESENCE_IDLE, "online");
+    update_status(MUSE_MODE_IDLE, t += 0.1f);
+    lv_obj_update_layout(lv_screen_active());
 
     /* The home's state line in CJK wraps its type font. The reply caption
      * label also holds this text (hidden on the home) in the Noto resolver,
@@ -615,7 +791,7 @@ static void test_labels(void)
                 assert(f->line_height == lv_font_get_line_height(date_font));
                 assert(f->base_line == date_font->base_line);
                 assert(resolved_for(f, 0x98A8) ==
-                       (uintptr_t)lambda_fonts_script_font(LAMBDA_FONTS_SCRIPT_TC, 16));
+                       (uintptr_t)lambda_fonts_script_chain("颱風警告", 16));
                 check_wrapped_glyphs(f, "颱風警告");
                 assert(lv_obj_get_height(o) >= lv_font_get_line_height(f));
                 home_line = o;
@@ -642,12 +818,50 @@ static void test_labels(void)
     assert(wifi_font->line_height == lv_font_get_line_height(&lv_font_montserrat_16));
     assert(wifi_font->base_line == (&lv_font_montserrat_16)->base_line);
     assert(resolved_for(wifi_font, 0x6211) ==
-           (uintptr_t)lambda_fonts_script_font(LAMBDA_FONTS_SCRIPT_TC, 16));
+           (uintptr_t)lambda_fonts_script_chain("我的網路", 16));
     check_wrapped_glyphs(wifi_font, "我的網路");
     assert(lv_obj_get_height(wifi_label) >= lv_font_get_line_height(wifi_font));
     lv_obj_t *latin_label = find_label(lv_screen_active(), "Muse remembers up to 8 networks", false);
     assert(latin_label);
     assert(lv_obj_get_style_text_font(latin_label, 0) == &lv_font_montserrat_16);
+
+    /* Settings labels in Japanese and Thai wrap the same primary. */
+    for (size_t i = 0; i < sizeof(MORE_LABELS) / sizeof(MORE_LABELS[0]); i++) {
+        sim_services_set_wifi(MUSE_WIFI_CONNECTED, MORE_LABELS[i].text);
+        muse_settings_ui_open("wifi");
+        muse_settings_ui_tick(true);
+        lv_obj_update_layout(lv_screen_active());
+        lv_obj_t *label = find_label(lv_screen_active(), MORE_LABELS[i].text, false);
+        assert(label);
+        const lv_font_t *f = lv_obj_get_style_text_font(label, 0);
+        assert(f != &lv_font_montserrat_16);
+        assert(f->line_height == lv_font_get_line_height(&lv_font_montserrat_16));
+        assert(resolved_for(f, MORE_LABELS[i].cp) ==
+               (uintptr_t)lambda_fonts_script_chain(MORE_LABELS[i].text, 16));
+        check_wrapped_glyphs(f, MORE_LABELS[i].text);
+    }
+
+    /* Pairing card labels (title/hint) keep unscii/Montserrat primaries for
+     * Latin and wrap JP/TH text with the matching script fallback. */
+    assert(s_pair_title && s_pair_hint);
+    set_label_text(s_pair_title, SAMPLE_JP);
+    set_label_text(s_pair_hint, SAMPLE_TH);
+    lv_obj_update_layout(lv_screen_active());
+    const lv_font_t *pair_title = lv_obj_get_style_text_font(s_pair_title, 0);
+    const lv_font_t *pair_hint = lv_obj_get_style_text_font(s_pair_hint, 0);
+    assert(pair_title->line_height == lv_font_get_line_height(&lv_font_montserrat_20));
+    assert(resolved_for(pair_title, 0x3053) ==
+           (uintptr_t)lambda_fonts_script_chain(SAMPLE_JP, 16));
+    check_wrapped_glyphs(pair_title, SAMPLE_JP);
+    assert(pair_hint->line_height == lv_font_get_line_height(&lv_font_montserrat_14));
+    assert(resolved_for(pair_hint, 0x0E2A) ==
+           (uintptr_t)lambda_fonts_script_chain(SAMPLE_TH, 16));
+    check_wrapped_glyphs(pair_hint, SAMPLE_TH);
+    set_label_text(s_pair_title, "Pairing code");
+    set_label_text(s_pair_hint, "Enter it on your phone");
+    lv_obj_update_layout(lv_screen_active());
+    assert(muse_lang_label_font("Pairing code", lv_obj_get_style_text_font(s_pair_title, 0)) ==
+           lv_obj_get_style_text_font(s_pair_title, 0));
 
     /* Latest Reply's own Latin title stays unscii-16. */
     lv_obj_t *latest_title = find_label(lv_screen_active(), "LATEST REPLY", true);
@@ -673,140 +887,157 @@ static void test_subs(void)
     static const char *const SAMPLES[] = { SAMPLE_TC, SAMPLE_JP, SAMPLE_TH, SAMPLE_LATIN };
     static const char *const PREFIXES[] = { "\xE4\xBD\xA0\xE5\xA5\xBD", "\xE3\x81\x93\xE3\x82\x93\xE3\x81\xAB\xE3\x81\xA1\xE3\x81\xAF",
                                             "\xE0\xB8\xAA\xE0\xB8\xA7\xE0\xB8\xB1\xE0\xB8\xAA\xE0\xB8\x94\xE0\xB8\xB5", "Hello" };
-    for (size_t k = 0; k < sizeof(SAMPLES) / sizeof(SAMPLES[0]); k++) {
-        muse_subs_bench(SAMPLES[k], 0);
-        muse_subs_tick();
-        lv_obj_update_layout(lv_layer_sys());
-        const lv_font_t *want_font = lambda_fonts_resolve(SAMPLES[k], 20);
-        assert(want_font->line_height == lambda_fonts_line_height(20));
-        assert(want_font->base_line == lambda_fonts_base_line(20));
-        assert(want_font->line_height == 38 && want_font->base_line == 11);
+    for (int setting = MUSE_TEXT_XSMALL; setting <= MUSE_TEXT_XLARGE; setting++) {
+        muse_settings_set_text_size(setting);
+        lambda_fonts_size_t sz = lambda_fonts_size_for_text_setting(setting);
+        for (size_t k = 0; k < sizeof(SAMPLES) / sizeof(SAMPLES[0]); k++) {
+            muse_subs_bench(SAMPLES[k], 0);
+            muse_subs_tick();
+            lv_obj_update_layout(lv_layer_sys());
+            const lv_font_t *want_font = lambda_fonts_resolve(SAMPLES[k], sz.px);
+            assert(want_font->line_height == lambda_fonts_line_height(sz.px));
+            assert(want_font->base_line == lambda_fonts_resolve("", sz.px)->base_line);
 
-        lv_obj_t *label = NULL;
-        lv_obj_t *stack[64];
-        uint32_t nstack = 0;
-        for (uint32_t i = 0; i < lv_obj_get_child_count(lv_layer_sys()) && nstack < 64; i++) {
-            stack[nstack++] = lv_obj_get_child(lv_layer_sys(), (int32_t)i);
-        }
-        while (nstack) {
-            lv_obj_t *o = stack[--nstack];
-            if (lv_obj_check_type(o, &lv_label_class)) {
-                const char *txt = lv_label_get_text(o);
-                if (strstr(txt, PREFIXES[k])) {
-                    label = o;
+            lv_obj_t *label = NULL;
+            lv_obj_t *stack[64];
+            uint32_t nstack = 0;
+            for (uint32_t i = 0; i < lv_obj_get_child_count(lv_layer_sys()) && nstack < 64; i++) {
+                stack[nstack++] = lv_obj_get_child(lv_layer_sys(), (int32_t)i);
+            }
+            while (nstack) {
+                lv_obj_t *o = stack[--nstack];
+                if (lv_obj_check_type(o, &lv_label_class)) {
+                    const char *txt = lv_label_get_text(o);
+                    if (strstr(txt, PREFIXES[k])) {
+                        label = o;
+                        break;
+                    }
+                }
+                for (uint32_t i = 0; i < lv_obj_get_child_count(o) && nstack < 64; i++) {
+                    stack[nstack++] = lv_obj_get_child(o, (int32_t)i);
+                }
+            }
+            assert(label);
+            const lv_font_t *font = lv_obj_get_style_text_font(label, 0);
+            assert(font == want_font);
+            assert(font->line_height == lambda_fonts_line_height(sz.px));
+            assert(font->base_line == lambda_fonts_resolve("", sz.px)->base_line);
+            assert(lv_obj_get_style_transform_scale_x(label, 0) == sz.scale * 256);
+            assert(lv_obj_get_style_transform_scale_y(label, 0) == sz.scale * 256);
+            lv_obj_t *band = lv_obj_get_parent(label);
+            int band_w = lv_obj_get_width(band);
+            int logical_w = band_w / sz.scale > 0 ? band_w / sz.scale : 1;
+            assert(lv_obj_get_width(label) == logical_w);
+            int content_w = (band_w - 2 * MUSE_SUBS_PAD_X) / sz.scale;
+            assert(content_w > 0);
+            const char *text = lv_label_get_text(label);
+            int lines = 1;
+            for (const char *p = text;; p++) {
+                const char *eol = strchr(p, '\n');
+                int n = eol ? (int)(eol - p) : (int)strlen(p);
+                char line[MUSE_SUBS_LINE_MAX];
+                assert(n < (int)sizeof(line));
+                memcpy(line, p, (size_t)n);
+                line[n] = 0;
+                lv_point_t size;
+                lv_text_get_size(&size, line, font, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+                assert(size.x <= content_w);
+                assert(size.y <= font->line_height);
+                if (eol) {
+                    lines++;
+                    p = eol;
+                } else {
                     break;
                 }
             }
-            for (uint32_t i = 0; i < lv_obj_get_child_count(o) && nstack < 64; i++) {
-                stack[nstack++] = lv_obj_get_child(o, (int32_t)i);
+            assert(lines * font->line_height * sz.scale + 2 * MUSE_SUBS_PAD_Y <= lv_obj_get_height(band));
+            const char *p = text;
+            while (*p) {
+                uint32_t cp = decode_cp(&p);
+                if (cp < 0x20 || cp == '\n' || cp == '\r') {
+                    continue;
+                }
+                const char *np = p;
+                uint32_t next = *np ? decode_cp(&np) : 0;
+                lv_font_glyph_dsc_t g;
+                assert(lv_font_get_glyph_dsc(font, &g, cp, next));
+                assert(!g.is_placeholder);
+                assert(g.resolved_font);
+                assert(g.resolved_font->line_height == font->line_height);
+                assert(g.resolved_font->base_line == font->base_line);
             }
-        }
-        assert(label);
-        const lv_font_t *font = lv_obj_get_style_text_font(label, 0);
-        assert(font == want_font);
-        assert(font->line_height == lambda_fonts_line_height(20));
-        assert(font->base_line == lambda_fonts_base_line(20));
-        lv_obj_t *band = lv_obj_get_parent(label);
-        int content_w = lv_obj_get_width(band) - 2 * MUSE_SUBS_PAD_X;
-        assert(content_w > 0);
-        const char *text = lv_label_get_text(label);
-        int lines = 1;
-        for (const char *p = text;; p++) {
-            const char *eol = strchr(p, '\n');
-            int n = eol ? (int)(eol - p) : (int)strlen(p);
-            char line[MUSE_SUBS_LINE_MAX];
-            assert(n < (int)sizeof(line));
-            memcpy(line, p, (size_t)n);
-            line[n] = 0;
-            lv_point_t sz;
-            lv_text_get_size(&sz, line, font, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
-            assert(sz.x <= content_w);
-            assert(sz.y <= font->line_height);
-            if (eol) {
-                lines++;
-                p = eol;
-            } else {
-                break;
-            }
-        }
-        assert(lines * font->line_height + 2 * MUSE_SUBS_PAD_Y <= lv_obj_get_height(band));
-        const char *p = text;
-        while (*p) {
-            uint32_t cp = decode_cp(&p);
-            if (cp < 0x20 || cp == '\n' || cp == '\r') {
-                continue;
-            }
-            const char *np = p;
-            uint32_t next = *np ? decode_cp(&np) : 0;
-            lv_font_glyph_dsc_t g;
-            assert(lv_font_get_glyph_dsc(font, &g, cp, next));
-            assert(!g.is_placeholder);
-            assert(g.resolved_font);
-            assert(g.resolved_font->line_height == font->line_height);
-            assert(g.resolved_font->base_line == font->base_line);
         }
     }
 
     /* The manual glyph compositor over video resolves each script's real
      * glyph through the Lambda fallback chain (including TC -> JP for 万)
-     * and draws it centered on the normalized 20 px line metrics. */
+     * and draws it centered on the normalized line metrics, magnified for
+     * Extra large's doubled 16 px. */
     static const char *const GLYPHS[] = { "\xE4\xB8\xAD", "\xE3\x81\x82", "\xE0\xB8\x81", "A", "\xE4\xB8\x87" };
-    for (size_t k = 0; k < sizeof(GLYPHS) / sizeof(GLYPHS[0]); k++) {
-        muse_subs_bench(GLYPHS[k], 0);
-        muse_subs_frame_shown(1);
-        muse_board_win_t r;
-        uint32_t gen = 0;
-        assert(muse_subs_overlay_rect(&r, &gen));
-        assert(r.w > 0 && r.h == 2 * lambda_fonts_line_height(20) + 2 * MUSE_SUBS_PAD_Y);
-        int stride = board.width * 2;
-        uint8_t *buf = calloc(1, (size_t)stride * (size_t)board.height);
-        assert(buf);
-        muse_subs_overlay(buf, stride, 0, 0, board.width, board.height);
+    for (int setting = MUSE_TEXT_MEDIUM; setting <= MUSE_TEXT_XLARGE; setting += 2) {
+        muse_settings_set_text_size(setting);
+        lambda_fonts_size_t sz = lambda_fonts_size_for_text_setting(setting);
+        int scale = sz.scale;
+        int line_h = lambda_fonts_line_height(sz.px);
+        int base = lambda_fonts_resolve("", sz.px)->base_line;
+        for (size_t k = 0; k < sizeof(GLYPHS) / sizeof(GLYPHS[0]); k++) {
+            muse_subs_bench(GLYPHS[k], 0);
+            muse_subs_frame_shown(1);
+            muse_board_win_t r;
+            uint32_t gen = 0;
+            assert(muse_subs_overlay_rect(&r, &gen));
+            assert(r.w > 0 && r.h == 2 * line_h * scale + 2 * MUSE_SUBS_PAD_Y);
+            int stride = board.width * 2;
+            uint8_t *buf = calloc(1, (size_t)stride * (size_t)board.height);
+            assert(buf);
+            muse_subs_overlay(buf, stride, 0, 0, board.width, board.height);
 
-        const lv_font_t *font = lambda_fonts_resolve(GLYPHS[k], 20);
-        const char *p = GLYPHS[k];
-        uint32_t cp = decode_cp(&p);
-        assert(*p == 0);
-        lv_font_glyph_dsc_t g;
-        assert(lv_font_get_glyph_dsc(font, &g, cp, 0) && !g.is_placeholder);
-        int adv_w = g.adv_w;
-        int box_w = g.box_w, box_h = g.box_h, ofs_x = g.ofs_x, ofs_y = g.ofs_y;
-        g.req_raw_bitmap = 1;
-        const uint8_t *bm = g.resolved_font->get_glyph_bitmap(&g, NULL);
-        assert(bm);
-        int bpp = g.format == LV_FONT_GLYPH_FORMAT_A1 ? 1 : g.format == LV_FONT_GLYPH_FORMAT_A2 ? 2
-                  : g.format == LV_FONT_GLYPH_FORMAT_A4 ? 4 : g.format == LV_FONT_GLYPH_FORMAT_A8 ? 8 : 0;
-        assert(bpp > 0 && box_w > 0 && box_h > 0);
-        int stride_bits = g.stride ? g.stride * 8 : box_w * bpp;
-        int maxv = (1 << bpp) - 1;
-        int line_h = lambda_fonts_line_height(20), base = lambda_fonts_base_line(20);
-        int line_y = MUSE_SUBS_PAD_Y + (MUSE_SUBS_VIDEO_LINES - 1) * line_h;
-        int gx = r.x + (r.w - adv_w) / 2 + ofs_x;
-        int gy = r.y + line_y + (line_h - base) - box_h - ofs_y;
-        int seen = 0;
-        for (int ly = 0; ly < r.h; ly++) {
-            for (int lx = 0; lx < r.w; lx++) {
-                uint8_t alpha = 0;
-                int c = r.x + lx - gx, row = r.y + ly - gy;
-                if (c >= 0 && c < box_w && row >= 0 && row < box_h) {
-                    int bit = row * stride_bits + c * bpp;
-                    int v = (bm[bit >> 3] >> (8 - bpp - (bit & 7))) & maxv;
-                    alpha = (uint8_t)(v * 255 / maxv);
-                }
-                uint16_t want = muse_subs_blend565(0, 0, alpha);
-                size_t at = (size_t)(r.y + ly) * (size_t)stride + (size_t)(r.x + lx) * 2;
-                assert(buf[at] == (uint8_t)(want >> 8));
-                assert(buf[at + 1] == (uint8_t)want);
-                if (alpha) {
-                    seen++;
+            const lv_font_t *font = lambda_fonts_resolve(GLYPHS[k], sz.px);
+            const char *p = GLYPHS[k];
+            uint32_t cp = decode_cp(&p);
+            assert(*p == 0);
+            lv_font_glyph_dsc_t g;
+            assert(lv_font_get_glyph_dsc(font, &g, cp, 0) && !g.is_placeholder);
+            int adv_w = g.adv_w * scale;
+            int box_w = g.box_w * scale, box_h = g.box_h * scale;
+            int ofs_x = g.ofs_x * scale, ofs_y = g.ofs_y * scale;
+            g.req_raw_bitmap = 1;
+            const uint8_t *bm = g.resolved_font->get_glyph_bitmap(&g, NULL);
+            assert(bm);
+            int bpp = g.format == LV_FONT_GLYPH_FORMAT_A1 ? 1 : g.format == LV_FONT_GLYPH_FORMAT_A2 ? 2
+                      : g.format == LV_FONT_GLYPH_FORMAT_A4 ? 4 : g.format == LV_FONT_GLYPH_FORMAT_A8 ? 8 : 0;
+            assert(bpp > 0 && box_w > 0 && box_h > 0);
+            int stride_bits = g.stride ? g.stride * 8 : g.box_w * bpp;
+            int maxv = (1 << bpp) - 1;
+            int line_y = MUSE_SUBS_PAD_Y + (MUSE_SUBS_VIDEO_LINES - 1) * line_h * scale;
+            int gx = r.x + (r.w - adv_w) / 2 + ofs_x;
+            int gy = r.y + line_y + (line_h - base) * scale - box_h - ofs_y;
+            int seen = 0;
+            for (int ly = 0; ly < r.h; ly++) {
+                for (int lx = 0; lx < r.w; lx++) {
+                    uint8_t alpha = 0;
+                    int c = r.x + lx - gx, row = r.y + ly - gy;
+                    if (c >= 0 && c < box_w && row >= 0 && row < box_h) {
+                        int sc = c / scale, sr = row / scale;
+                        int bit = sr * stride_bits + sc * bpp;
+                        int v = (bm[bit >> 3] >> (8 - bpp - (bit & 7))) & maxv;
+                        alpha = (uint8_t)(v * 255 / maxv);
+                    }
+                    uint16_t want = muse_subs_blend565(0, 0, alpha);
+                    size_t at = (size_t)(r.y + ly) * (size_t)stride + (size_t)(r.x + lx) * 2;
+                    assert(buf[at] == (uint8_t)(want >> 8));
+                    assert(buf[at + 1] == (uint8_t)want);
+                    if (alpha) {
+                        seen++;
+                    }
                 }
             }
+            assert(seen > 0);
+            free(buf);
         }
-        assert(seen > 0);
-        free(buf);
     }
     lv_deinit();
-    printf("subs: 20 px Lambda chain, wrapping fit, capabilities and compositor glyphs OK\n");
+    printf("subs: mapped sizes, 16 px doubled, wrapping fit, capabilities and compositor glyphs OK\n");
 }
 
 int main(int argc, char **argv)
@@ -816,6 +1047,8 @@ int main(int argc, char **argv)
         test_resolver();
     } else if (!strcmp(argv[1], "ui")) {
         test_ui();
+    } else if (!strcmp(argv[1], "ui_band")) {
+        test_ui_band();
     } else if (!strcmp(argv[1], "compact")) {
         test_compact();
     } else if (!strcmp(argv[1], "long")) {

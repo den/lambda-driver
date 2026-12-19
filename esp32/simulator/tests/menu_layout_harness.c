@@ -211,6 +211,29 @@ int main(int argc, char **argv)
     s_view = VIEW_LIST;
     int power = read_page(VIEW_POWER), reset = read_page(VIEW_RESET);
     assert(!power_offs && !resets);   /* an arrow never confirms */
+#if CONFIG_LAMBDA_FONTS_ENABLE
+    /* Menu labels keep their unscii/Montserrat primaries for Latin and wrap
+     * them with the matching Noto script chain for Japanese/Thai. */
+    {
+        lv_obj_t *la = label(lv_screen_active(), &lv_font_unscii_16, 0xffffff, "Hello");
+        assert(lv_obj_get_style_text_font(la, 0) == &lv_font_unscii_16);
+        lv_obj_t *jp = label(lv_screen_active(), &lv_font_unscii_16, 0xffffff, "こんにちは");
+        const lv_font_t *fjp = lv_obj_get_style_text_font(jp, 0);
+        assert(fjp != &lv_font_unscii_16);
+        assert(fjp->line_height == lv_font_get_line_height(&lv_font_unscii_16));
+        lv_font_glyph_dsc_t g;
+        assert(lv_font_get_glyph_dsc(fjp, &g, 0x3053, 0) && !g.is_placeholder && g.resolved_font);
+        assert((uintptr_t)g.resolved_font ==
+               (uintptr_t)lambda_fonts_script_chain("こんにちは", 16));
+        lv_obj_t *th = label(lv_screen_active(), &lv_font_montserrat_14, 0xffffff, "สวัสดี");
+        const lv_font_t *fth = lv_obj_get_style_text_font(th, 0);
+        assert(fth != &lv_font_montserrat_14);
+        assert(fth->line_height == lv_font_get_line_height(&lv_font_montserrat_14));
+        assert(lv_font_get_glyph_dsc(fth, &g, 0x0E2A, 0) && !g.is_placeholder && g.resolved_font);
+        assert((uintptr_t)g.resolved_font ==
+               (uintptr_t)lambda_fonts_script_chain("สวัสดี", 16));
+    }
+#endif
     printf("%dx%d: status %d, battery %d, power %d, reset %d scrolls\n", test_board.width, test_board.height,
            status, battery, power, reset);
 #if CONFIG_MUSE_UI_LANG_VI

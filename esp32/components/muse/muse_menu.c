@@ -31,6 +31,7 @@
 #include "muse_board.h"
 #include "muse_chat.h"
 #include "muse_input.h"
+#include "lambda_fonts.h"
 #include "muse_lang.h"
 #include "muse_link.h"
 #include "muse_settings.h"
@@ -220,7 +221,7 @@ static lv_obj_t *label(lv_obj_t *parent, const lv_font_t *font, uint32_t color, 
     text = muse_lang_menu(text);
     lv_obj_t *l = lv_label_create(parent);
 #if CONFIG_LAMBDA_FONTS_ENABLE
-    const lv_font_t *shown = muse_lang_label_font(text, font);
+    const lv_font_t *shown = lambda_fonts_label_font(text, font);
 #else
     const lv_font_t *shown = font == s_fine ? muse_lang_label_font(text, font) : font;
 #endif
@@ -237,7 +238,7 @@ static void set_text(lv_obj_t *l, const char *text)
     text = muse_lang_menu(text);
     if (strcmp(lv_label_get_text(l), text) != 0) {
 #if CONFIG_LAMBDA_FONTS_ENABLE
-        const lv_font_t *font = muse_lang_label_font(text, lv_obj_get_style_text_font(l, 0));
+        const lv_font_t *font = lambda_fonts_label_font(text, lv_obj_get_style_text_font(l, 0));
         lv_obj_set_style_text_font(l, font, 0);
         if (l == s_title) {
             /* unscii's spaced capitals; the caption font's wider letters or

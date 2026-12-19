@@ -33,12 +33,10 @@
 #include "muse_home.h"
 #include "muse_input.h"
 #include "muse_mic_ring.h"
-#include "muse_passcode.h"
-#include "muse_subs_core.h"
-
-#if CONFIG_LAMBDA_FONTS_ENABLE
 #include "lambda_fonts.h"
-#endif
+#include "muse_passcode.h"
+#include "muse_settings.h"
+#include "muse_subs_core.h"
 
 #if CONFIG_MUSE_CJK_FONT_NOTO && !CONFIG_LAMBDA_FONTS_ENABLE
 LV_FONT_DECLARE(muse_font_cjk_noto_16)
@@ -68,7 +66,9 @@ static SemaphoreHandle_t s_lock;
 static muse_subs_t s_m;
 static const lv_font_t *s_font;
 static int s_bx, s_by, s_bw, s_bh;   /* the band on the panel */
-static int s_line_h;                  /* a line's height */
+static lambda_fonts_size_t s_size = { .px = 16, .scale = 1 };
+static int s_setting = -1;
+static int s_line_h;                  /* a line's visual height (includes s_size.scale) */
 static uint8_t *s_text[2];            /* over video: the text's coverage, the band's size: front and back (A8) */
 static uint8_t *s_bg;                 /* A8 backdrop alpha (rounded rectangle) */
 static volatile int s_front = -1;     /* the text drawn (-1: none shown) */
@@ -78,6 +78,7 @@ static bool s_front_video;            /* the front was drawn for video (the piec
 static uint32_t s_shown_gen = ~0u;
 static mg_subs_caps_t s_caps;
 static bool s_ready;
+static bool s_geom;
 /* Without video: the tall band, an LVGL panel and one label. */
 static lv_obj_t *s_obj;
 static lv_obj_t *s_tall_lbl;
@@ -125,42 +126,19 @@ static uint32_t next_cp(const char *s, int n, int *i)
 }
 
 #if CONFIG_LAMBDA_FONTS_ENABLE
-#define SUBS_LAMBDA_PX 20
+/* The revealed words as spans for the resolver's script scan. */
+static const char *revealed_word(void *ctx, int index, size_t *len)
+{
+    const muse_subs_t *m = ctx;
+    *len = m->words[index].len;
+    return m->pool + m->words[index].pos;
+}
 
-/* The band's resolved Noto chain for the revealed text: Latin primary with
- * the script fallback chosen from the words (kana -> JP, Thai -> TH,
- * otherwise TC; each chain keeps the other script fonts after it). */
+/* The band's resolved Noto chain for the revealed text at the current Text
+ * size setting; the resolver picks JP for kana, Thai for Thai, TC otherwise. */
 static const lv_font_t *lambda_subs_font(const muse_subs_t *m)
 {
-    lambda_fonts_init();
-    lambda_fonts_scripts_t found = {0};
-    char word[256];
-    for (int i = 0; i < m->revealed; i++) {
-        int n = m->words[i].len;
-        if (n >= (int)sizeof(word)) {
-            n = (int)sizeof(word) - 1;
-        }
-        memcpy(word, m->pool + m->words[i].pos, (size_t)n);
-        word[n] = 0;
-        lambda_fonts_scripts_t sc = lambda_fonts_scan(word);
-        found.han |= sc.han;
-        found.kana |= sc.kana;
-        found.thai |= sc.thai;
-        found.cjk |= sc.cjk;
-        if (found.kana) {
-            break;
-        }
-    }
-    if (found.kana) {
-        return lambda_fonts_resolve("\xE3\x81\x82", SUBS_LAMBDA_PX);
-    }
-    if (found.thai) {
-        return lambda_fonts_resolve("\xE0\xB8\xB2", SUBS_LAMBDA_PX);
-    }
-    if (found.cjk) {
-        return lambda_fonts_resolve("\xE4\xB8\xAD", SUBS_LAMBDA_PX);
-    }
-    return lambda_fonts_resolve("", SUBS_LAMBDA_PX);
+    return lambda_fonts_resolve_words(m->revealed, revealed_word, (void *)m, s_size.px);
 }
 #endif
 
@@ -215,11 +193,15 @@ static int bpp_of(lv_font_glyph_format_t f)
     }
 }
 
-/* One line of text into an A8 buffer of the band's size, its top at y. */
-static void draw_line(uint8_t *buf, int x0, int y, const char *s)
+/* One line of text into an A8 buffer of the band's size, its top at y,
+ * magnified by `scale` (1, or 2 for Extra large's 16 px doubled). */
+static void draw_line(uint8_t *buf, int x0, int y, const char *s, int scale)
 {
     int n = (int)strlen(s);
     int x = x0;
+    if (scale < 1) {
+        scale = 1;
+    }
     for (int i = 0; i < n;) {
         uint32_t cp = next_cp(s, n, &i);
         int j = i;
@@ -233,37 +215,44 @@ static void draw_line(uint8_t *buf, int x0, int y, const char *s)
             /* The font's own bits (lv_font_get_glyph_bitmap would expand them into an A8 draw buffer). */
             g.req_raw_bitmap = 1;
             const uint8_t *bm = g.resolved_font->get_glyph_bitmap ? g.resolved_font->get_glyph_bitmap(&g, NULL) : NULL;
-            int gx = x + g.ofs_x;
-            int gy = y + (s_font->line_height - s_font->base_line) - g.box_h - g.ofs_y;
+            int gx = x + g.ofs_x * scale;
+            int gy = y + (s_font->line_height - s_font->base_line) * scale - g.box_h * scale - g.ofs_y * scale;
             int stride_bits = g.stride ? g.stride * 8 : g.box_w * bpp;
             int maxv = (1 << bpp) - 1;
             for (int r = 0; bm && r < g.box_h; r++) {
-                int py = gy + r;
-                if (py < 0 || py >= s_bh) {
-                    continue;
-                }
                 for (int c = 0; c < g.box_w; c++) {
-                    int px = gx + c;
-                    if (px < 0 || px >= s_bw) {
-                        continue;
-                    }
                     int bit = r * stride_bits + c * bpp;
                     int v = (bm[bit >> 3] >> (8 - bpp - (bit & 7))) & maxv;
                     uint8_t a = (uint8_t)(v * 255 / maxv);
-                    uint8_t *d = &buf[py * s_bw + px];
-                    if (a > *d) {
-                        *d = a;
+                    if (!a) {
+                        continue;
+                    }
+                    for (int sy = 0; sy < scale; sy++) {
+                        int py = gy + r * scale + sy;
+                        if (py < 0 || py >= s_bh) {
+                            continue;
+                        }
+                        for (int sx = 0; sx < scale; sx++) {
+                            int px = gx + c * scale + sx;
+                            if (px < 0 || px >= s_bw) {
+                                continue;
+                            }
+                            uint8_t *d = &buf[py * s_bw + px];
+                            if (a > *d) {
+                                *d = a;
+                            }
+                        }
                     }
                 }
             }
         }
-        x += g.adv_w;
+        x += g.adv_w * scale;
     }
 }
 
 /* ---- the band ----------------------------------------------------------- */
 
-static void geometry(const muse_board_t *b)
+static void geometry_for(const muse_board_t *b, int setting)
 {
     int w = b->width, h = b->height;
     int s = w < h ? w : h;
@@ -271,8 +260,11 @@ static void geometry(const muse_board_t *b)
 #if CONFIG_LAMBDA_FONTS_ENABLE
     (void)s;
     lambda_fonts_init();
-    s_font = lambda_fonts_resolve("", SUBS_LAMBDA_PX);
+    s_size = lambda_fonts_size_for_text_setting(setting);
+    s_font = lambda_fonts_resolve("", s_size.px);
 #else
+    (void)setting;
+    s_size = (lambda_fonts_size_t){ .px = 16, .scale = 1 };
 #if CONFIG_LV_FONT_MONTSERRAT_28
     s_font = s >= 360 ? &lv_font_montserrat_28 : NULL;
 #endif
@@ -294,7 +286,7 @@ static void geometry(const muse_board_t *b)
     }
 #endif
 #endif
-    s_line_h = s_font->line_height;
+    s_line_h = s_font->line_height * s_size.scale;
     muse_subs_band_t band;
     muse_subs_place(w, h, b->round, b->corner_px, ring, s_line_h, LINES, &band);
     s_bx = band.x;
@@ -332,6 +324,38 @@ static void make_backdrop(void)
             float a = d <= RADIUS - 1 ? 1.0f : d >= RADIUS ? 0.0f : RADIUS - d;
             s_bg[y * s_bw + x] = (uint8_t)(a * 255.0f + 0.5f);
         }
+    }
+}
+
+/* Text size changed while the band is up: recompute its geometry/font at the
+ * new setting and redraw from blank. Lock held. Buffers were allocated for
+ * the largest size at init. */
+static void reconfigure_locked(void)
+{
+    const muse_board_t *b = muse_board ? muse_board : muse_board_get();
+    if (!b) {
+        return;
+    }
+    int setting = muse_settings_text_size();
+    geometry_for(b, setting);
+    s_setting = setting;
+    make_backdrop();
+    size_t n = (size_t)s_bw * s_bh;
+    memset(s_text[0], 0, n);
+    memset(s_text[1], 0, n);
+    s_front = -1;
+    s_tall_placed = false;
+    s_tall_gen = ~0u;
+    s_obj_front = -2;
+    int avg = measure(NULL, "abcdefghijklmnopqrstuvwxyz ", 27) / 27;
+    int scale = s_size.scale > 0 ? s_size.scale : 1;
+    s_caps.chars_per_line = (uint8_t)(((s_bw - 2 * PAD_X) / scale) / (avg > 0 ? avg : 10));
+}
+
+static void ensure_geometry_locked(void)
+{
+    if (s_geom && muse_settings_text_size() != s_setting) {
+        reconfigure_locked();
     }
 }
 
@@ -384,15 +408,20 @@ static void render_locked(void)
 #endif
     char lines[LINES][MUSE_SUBS_LINE_MAX];
     int first = 0;
-    int n = muse_subs_layout_from(&s_m, measure, NULL, s_bw - 2 * PAD_X, lines, LINES, &first);
+    int scale = s_size.scale > 0 ? s_size.scale : 1;
+    int max_w = (s_bw - 2 * PAD_X) / scale;
+    if (max_w < 1) {
+        max_w = 1;
+    }
+    int n = muse_subs_layout_from(&s_m, measure, NULL, max_w, lines, LINES, &first);
     muse_subs_keep_from(&s_m, first);
     uint8_t *buf = s_text[back];
     memset(buf, 0, (size_t)s_bw * s_bh);
     /* The newest line at the bottom. */
     for (int i = 0; i < n; i++) {
         int y = PAD_Y + (LINES - n + i) * s_line_h;
-        int tw = measure(NULL, lines[i], (int)strlen(lines[i]));
-        draw_line(buf, (s_bw - tw) / 2, y, lines[i]);
+        int tw = measure(NULL, lines[i], (int)strlen(lines[i])) * scale;
+        draw_line(buf, (s_bw - tw) / 2, y, lines[i], scale);
     }
     s_front = back;
 }
@@ -402,6 +431,7 @@ static void render_locked(void)
  * of video drawn, or LVGL's next frame, has none). Lock held. */
 static void refresh_locked(int64_t now)
 {
+    ensure_geometry_locked();
     static bool was_locked;
     bool locked = muse_passcode_locked();
     if (locked != was_locked) {
@@ -437,8 +467,6 @@ static void update(int64_t now)
 
 /* ---- the API ------------------------------------------------------------ */
 
-static bool s_geom;
-
 /* The band's place and the capabilities, from the board alone (the BLE side may ask before the UI is up). */
 static bool setup_geometry(void)
 {
@@ -452,8 +480,11 @@ static bool setup_geometry(void)
     if (!b || b->width < 200 || b->height < 200) {
         return false;
     }
-    geometry(b);
+    int setting = muse_settings_text_size();
+    geometry_for(b, setting);
+    s_setting = setting;
     int avg = measure(NULL, "abcdefghijklmnopqrstuvwxyz ", 27) / 27;
+    int scale = s_size.scale > 0 ? s_size.scale : 1;
     s_caps = (mg_subs_caps_t){
         .flags = (1u << 3)   /* ms timing */
 #if CONFIG_MUSE_VIDEO
@@ -464,7 +495,7 @@ static bool setup_geometry(void)
 #endif
         ,
         .lines = LINES,
-        .chars_per_line = (uint8_t)((s_bw - 2 * PAD_X) / (avg > 0 ? avg : 10)),
+        .chars_per_line = (uint8_t)(((s_bw - 2 * PAD_X) / scale) / (avg > 0 ? avg : 10)),
         .max_words_bytes = 480,
     };
     s_geom = true;
@@ -485,14 +516,20 @@ static void build_tall(void)
     lv_obj_set_style_radius(s_obj, RADIUS, 0);
     lv_obj_remove_flag(s_obj, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
     s_tall_lbl = lv_label_create(s_obj);
-    lv_obj_set_style_text_font(s_tall_lbl, s_font, 0);
     lv_obj_set_style_text_color(s_tall_lbl, lv_color_white(), 0);   /* pure white */
     lv_obj_set_style_text_align(s_tall_lbl, LV_TEXT_ALIGN_CENTER, 0);
     lv_obj_set_style_text_line_space(s_tall_lbl, 0, 0);
     /* The lines come wrapped (muse_subs_layout_joined, the band's width less
      * its padding): the label, the band's full width, never wraps them again. */
     lv_label_set_long_mode(s_tall_lbl, LV_LABEL_LONG_MODE_CLIP);
+#if CONFIG_LAMBDA_FONTS_ENABLE
+    int logical_w = s_bw / s_size.scale > 0 ? s_bw / s_size.scale : 1;
+    lambda_fonts_style_scaled_label(s_tall_lbl, s_font, logical_w, 0, s_size.scale,
+                                    LAMBDA_FONTS_PIVOT_TOP_LEFT);
+#else
+    lv_obj_set_style_text_font(s_tall_lbl, s_font, 0);
     lv_obj_set_width(s_tall_lbl, s_bw);
+#endif
     lv_obj_set_pos(s_tall_lbl, 0, PAD_Y);
     lv_label_set_text_static(s_tall_lbl, "");
     lv_obj_add_flag(s_obj, LV_OBJ_FLAG_HIDDEN);
@@ -516,6 +553,23 @@ void muse_subs_ui_init(void)
         return;
     }
     size_t n = (size_t)s_bw * s_bh;
+#if CONFIG_LAMBDA_FONTS_ENABLE
+    /* Allocate for the largest Text size setting the band can take so a
+       runtime size change never reallocates in the middle of a call. */
+    const muse_board_t *b = muse_board ? muse_board : muse_board_get();
+    int cur_setting = muse_settings_text_size();
+    size_t max_n = n;
+    for (int setting = 0; setting <= 4; setting++) {
+        geometry_for(b, setting);
+        size_t bytes = (size_t)s_bw * s_bh;
+        if (bytes > max_n) {
+            max_n = bytes;
+        }
+    }
+    geometry_for(b, cur_setting);
+    s_setting = cur_setting;
+    n = max_n;
+#endif
     s_text[0] = heap_caps_malloc(n, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
     s_text[1] = heap_caps_malloc(n, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
     s_bg = heap_caps_malloc(n, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
@@ -764,6 +818,7 @@ static void tall_tick(int f)
     if (xSemaphoreTake(s_lock, 0) != pdTRUE) {
         return;   /* busy with a message: next tick */
     }
+    ensure_geometry_locked();
     if (!s_tall_placed || clock != s_tall_clock) {
         place_tall(clock);
     }
@@ -779,15 +834,21 @@ static void tall_tick(int f)
         return;   /* next tick */
     }
     int first = 0;
-    int total = muse_subs_line_count(&s_m, measure, NULL, s_bw - 2 * PAD_X);
+    int scale = s_size.scale > 0 ? s_size.scale : 1;
+    int max_w = (s_bw - 2 * PAD_X) / scale;
+    if (max_w < 1) {
+        max_w = 1;
+    }
+    int total = muse_subs_line_count(&s_m, measure, NULL, max_w);
     int end = muse_subs_scroll_end(&s_scroll, &s_m, total, now_ms());   /* no page jumps */
     s_scroll_due = end < total;
-    int n = muse_subs_layout_window(&s_m, measure, NULL, s_bw - 2 * PAD_X, s_tall.lines, end, txt, (int)cap, &first,
+    int n = muse_subs_layout_window(&s_m, measure, NULL, max_w, s_tall.lines, end, txt, (int)cap, &first,
                                     NULL);
     muse_subs_keep_from(&s_m, first);
     s_tall_gen = s_m.gen;
 #if CONFIG_LAMBDA_FONTS_ENABLE
     const lv_font_t *font = s_font;
+    int logical_w = s_bw / scale > 0 ? s_bw / scale : 1;
 #endif
     xSemaphoreGive(s_lock);
     if (n > s_tall_n) {
@@ -804,7 +865,9 @@ static void tall_tick(int f)
     lv_obj_set_pos(s_obj, r.x, r.y);
     lv_obj_set_size(s_obj, r.w, r.h);
 #if CONFIG_LAMBDA_FONTS_ENABLE
-    lv_obj_set_style_text_font(s_tall_lbl, font, 0);
+    lambda_fonts_style_scaled_label(s_tall_lbl, font, logical_w, 0, scale, LAMBDA_FONTS_PIVOT_TOP_LEFT);
+#else
+    (void)scale;
 #endif
     lv_label_set_text(s_tall_lbl, txt);   /* (copied) */
     free(txt);
@@ -823,6 +886,10 @@ void muse_subs_tick(void)
     int f = s_front;
     bool show = muse_subs_band_shows(f, s_video, muse_passcode_locked()) && !s_card;   /* never over a card */
     if (show) {
+        if (s_ready && muse_settings_text_size() != s_setting && xSemaphoreTake(s_lock, 0) == pdTRUE) {
+            reconfigure_locked();
+            xSemaphoreGive(s_lock);
+        }
         tall_tick(f);
     } else {
         s_tall_n = 0;   /* the next band starts small again */

@@ -247,6 +247,7 @@ void muse_chat_set_caption_px(int width_px, int (*glyph_px)(uint32_t letter, uin
     (void)width_px;
     (void)glyph_px;
 }
+#if CONFIG_LAMBDA_FONTS_ENABLE
 void muse_chat_set_caption_font_px(int width_px,
                                    const struct _lv_font_t *(*font_for)(const char *text), int scale)
 {
@@ -254,6 +255,7 @@ void muse_chat_set_caption_font_px(int width_px,
     (void)font_for;
     (void)scale;
 }
+#endif
 #endif
 
 muse_link_state_t muse_link_state(void)

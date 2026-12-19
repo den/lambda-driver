@@ -25,7 +25,8 @@
 
 /* Keep the private callbacks visible without adding firmware test APIs. */
 #include "../../components/muse/muse_settings_ui.c"
-#include "src/widgets/label/lv_label_private.h"   /* dot_begin: where "..." replaced a label's letters */
+#include "src/widgets/label/lv_label_private.h"
+#include "../../components/lambda_fonts/lambda_fonts.h"   /* dot_begin: where "..." replaced a label's letters */
 
 /* The sweep and shot scenarios read whole pages: their readers answer then (else they fail this focused test). */
 static bool sweep;
@@ -1000,10 +1001,64 @@ int main(int argc, char **argv)
         /* Back from the page: Settings, the page dropped. */
         lv_obj_send_event(page_back(s_battery), LV_EVENT_CLICKED, NULL);
         assert(s_current == s_home && !s_battery);
+#if CONFIG_LAMBDA_FONTS_ENABLE
+    } else if (!strcmp(scenario, "lambda-text")) {
+        /* Title and editable textarea fall back to the Noto script chain for
+         * CJK/Thai/JP text, keeping the entry primary's metrics for Latin. */
+        static const char *const CJK_SSID = "我的網路";
+        on_wifi_other(NULL);
+        check_entry();
+        assert(s_current == s_text);
+        set_text(s_text_title, CJK_SSID);
+        const lv_font_t *title_font = lv_obj_get_style_text_font(s_text_title, 0);
+        assert(title_font != &lv_font_montserrat_20);
+        assert(title_font->line_height == lv_font_get_line_height(&lv_font_montserrat_20));
+        lv_font_glyph_dsc_t g;
+        assert(lv_font_get_glyph_dsc(title_font, &g, 0x6211, 0));
+        assert(!g.is_placeholder && g.resolved_font);
+        assert((uintptr_t)g.resolved_font ==
+               (uintptr_t)lambda_fonts_script_chain(CJK_SSID, 16));
+
+        const lv_font_t *base = lv_obj_get_style_text_font(s_text_ta, 0);
+        assert(!lv_textarea_get_password_mode(s_text_ta));
+        lv_textarea_set_text(s_text_ta, CJK_SSID);
+        lv_obj_send_event(s_text_ta, LV_EVENT_VALUE_CHANGED, NULL);
+        const lv_font_t *font = lv_obj_get_style_text_font(s_text_ta, 0);
+        assert(font != base);
+        assert(font->line_height == base->line_height);
+        assert(font->base_line == base->base_line);
+        assert(lv_font_get_glyph_dsc(font, &g, 0x6211, 0) && !g.is_placeholder && g.resolved_font);
+        assert((uintptr_t)g.resolved_font ==
+               (uintptr_t)lambda_fonts_script_chain(CJK_SSID, 16));
+
+        static const char *const JP_TEXT = "こんにちは世界";
+        lv_textarea_set_text(s_text_ta, JP_TEXT);
+        lv_obj_send_event(s_text_ta, LV_EVENT_VALUE_CHANGED, NULL);
+        font = lv_obj_get_style_text_font(s_text_ta, 0);
+        assert(font->line_height == base->line_height);
+        assert(lv_font_get_glyph_dsc(font, &g, 0x3053, 0) && !g.is_placeholder && g.resolved_font);
+        assert((uintptr_t)g.resolved_font ==
+               (uintptr_t)lambda_fonts_script_chain(JP_TEXT, 16));
+
+        static const char *const THAI_TEXT = "สวัสดีครับ";
+        lv_textarea_set_text(s_text_ta, THAI_TEXT);
+        lv_obj_send_event(s_text_ta, LV_EVENT_VALUE_CHANGED, NULL);
+        font = lv_obj_get_style_text_font(s_text_ta, 0);
+        assert(font->line_height == base->line_height);
+        assert(lv_font_get_glyph_dsc(font, &g, 0x0E2A, 0) && !g.is_placeholder && g.resolved_font);
+        assert((uintptr_t)g.resolved_font ==
+               (uintptr_t)lambda_fonts_script_chain(THAI_TEXT, 16));
+
+        lv_textarea_set_text(s_text_ta, "Muse 123");
+        lv_obj_send_event(s_text_ta, LV_EVENT_VALUE_CHANGED, NULL);
+        assert(lv_obj_get_style_text_font(s_text_ta, 0) == base);
+    }
+#else
     } else {
         on_wifi_other(NULL);
         check_entry();
     }
+#endif
 #if CONFIG_MUSE_UI_THEME
     if (!strcmp(scenario,"theme")) {
         /* The preceding default case opened a real SSID entry field. */

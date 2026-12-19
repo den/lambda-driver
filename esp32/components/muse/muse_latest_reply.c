@@ -24,6 +24,7 @@
 
 #include "esp_heap_caps.h"
 #include "esp_log.h"
+#include "lambda_fonts.h"
 #include "muse_lang.h"
 #include "muse_review.h"
 #include "muse_text.h"
@@ -37,7 +38,9 @@ static uint32_t s_revision;
 static uint32_t s_epoch;   /* the account the copy shown is from (muse_review_snapshot_t.epoch) */
 static uint32_t s_withdrawn;   /* muse_review_snapshot_t.withdrawn when the copy shown was taken */
 static muse_latest_reply_font_t s_font_for;
+#if CONFIG_LAMBDA_FONTS_ENABLE
 static muse_latest_reply_scale_t s_scale_for;
+#endif
 #if LV_USE_SNAPSHOT
 static atomic_int s_bench_action;
 bool muse_latest_reply_bench(const char *command)
@@ -70,25 +73,22 @@ static int s_applied_scale = 1;
 
 static int reply_scale(void)
 {
+#if CONFIG_LAMBDA_FONTS_ENABLE
     int scale = s_scale_for ? s_scale_for() : 1;
     return scale > 0 ? scale : 1;
+#else
+    return 1;
+#endif
 }
 
 /* The reply label's font and magnification, at its full visual width (308 px). */
 static void style_label(lv_obj_t *label, const char *text)
 {
-    lv_obj_set_style_text_font(label, s_font_for(text), 0);
+    const lv_font_t *font = s_font_for(text);
     int scale = reply_scale();
     s_applied_scale = scale;
-    int w = 308 / scale;
-    if (w < 1) {
-        w = 1;
-    }
-    lv_obj_set_width(label, w);
-    lv_obj_set_style_transform_scale_x(label, scale * 256, 0);
-    lv_obj_set_style_transform_scale_y(label, scale * 256, 0);
-    lv_obj_set_style_transform_pivot_x(label, 0, 0);
-    lv_obj_set_style_transform_pivot_y(label, 0, 0);
+    int w = 308 / scale > 0 ? 308 / scale : 1;
+    lambda_fonts_style_scaled_label(label, font, w, 0, scale, LAMBDA_FONTS_PIVOT_TOP_LEFT);
 }
 
 /* A transformed label's visual height counts for scrolling too. */
@@ -155,6 +155,7 @@ static void finish_transition(lv_anim_t *animation)
     s_previous_label = NULL;
     s_previous_display = NULL;
     s_transition = false;
+    update_scroll_extent(s_applied_scale);
     lv_obj_update_layout(s_scroll);
     lv_obj_scroll_to_y(s_scroll, 0, LV_ANIM_OFF);
 }
@@ -192,6 +193,7 @@ static void new_reply_cb(lv_event_t *event)
     lv_obj_remove_flag(s_label, LV_OBJ_FLAG_CLICKABLE);
     lv_label_set_text_static(s_label, s_display);
     lv_obj_update_layout(s_label);
+    update_scroll_extent(reply_scale());
     int shift = lv_obj_get_height(s_label) * reply_scale() + 24;
     lv_obj_set_y(s_previous_label, shift);
     lv_obj_update_layout(s_scroll);
@@ -209,16 +211,14 @@ static void new_reply_cb(lv_event_t *event)
     lv_anim_start(&animation);
 }
 
-void muse_latest_reply_build(lv_obj_t *tileview, muse_latest_reply_font_t font_for)
-{
-    muse_latest_reply_build_scaled(tileview, font_for, NULL);
-}
-
-void muse_latest_reply_build_scaled(lv_obj_t *tileview, muse_latest_reply_font_t font_for,
-                                    muse_latest_reply_scale_t scale_for)
+static void build_reply(lv_obj_t *tileview, muse_latest_reply_font_t font_for, muse_latest_reply_scale_t scale_for)
 {
     s_font_for = font_for;
+#if CONFIG_LAMBDA_FONTS_ENABLE
     s_scale_for = scale_for;
+#else
+    (void)scale_for;
+#endif
     s_tile = lv_tileview_add_tile(tileview, 0, 0, LV_DIR_RIGHT);
     muse_theme_set_style_bg_color(s_tile, lv_color_black(), 0);
     lv_obj_set_style_bg_opa(s_tile, LV_OPA_COVER, 0);
@@ -269,6 +269,19 @@ void muse_latest_reply_build_scaled(lv_obj_t *tileview, muse_latest_reply_font_t
     lv_obj_add_event_cb(s_new, new_reply_cb, LV_EVENT_CLICKED, NULL);
     lv_obj_add_flag(s_new, LV_OBJ_FLAG_HIDDEN);
 }
+
+void muse_latest_reply_build(lv_obj_t *tileview, muse_latest_reply_font_t font_for)
+{
+    build_reply(tileview, font_for, NULL);
+}
+
+#if CONFIG_LAMBDA_FONTS_ENABLE
+void muse_latest_reply_build_scaled(lv_obj_t *tileview, muse_latest_reply_font_t font_for,
+                                    muse_latest_reply_scale_t scale_for)
+{
+    build_reply(tileview, font_for, scale_for);
+}
+#endif
 
 lv_obj_t *muse_latest_reply_tile(void) { return s_tile; }
 

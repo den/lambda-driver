@@ -105,9 +105,7 @@ extern uint16_t muse_pixel_cell_rgb565(int x, int y) __attribute__((weak));
 #include "muse_ring_clip.h"
 #include "muse_state.h"
 #include "muse_text.h"
-#if CONFIG_LAMBDA_FONTS_ENABLE
 #include "lambda_fonts.h"
-#endif
 #include "muse_wifi.h"
 #include "muse_voice.h"
 #include "muse_volume_swipe.h"
@@ -577,19 +575,18 @@ static lv_obj_t *s_bar;     /* compact layout's stand-in for the ring */
 #if CONFIG_MUSE_SMALL_FULL_REPLY
 #define FULL_REPLY_TOP 18   /* under the compact status line */
 static const lv_font_t *s_full_font;   /* the reply's font, from the Text size setting */
-static int s_full_size = -1;           /* the setting s_full_font was picked for */
+static int s_full_setting = -1;        /* the setting s_full_font was picked for */
+#if CONFIG_LAMBDA_FONTS_ENABLE
+static lambda_fonts_size_t s_full_size = { .px = 16, .scale = 1 };
+#endif
 static int s_full_reply_h;  /* the caption's height while it fills the screen */
 static bool s_full_reply;
 static bool s_caption_shown;
 #endif
-#if CONFIG_MUSE_SMALL_FULL_REPLY && CONFIG_LAMBDA_FONTS_ENABLE
-static int s_full_scale = 1;
-#endif
 #if CONFIG_LAMBDA_FONTS_ENABLE
-static const lv_font_t *s_long_font;
-static int s_long_scale = 1;
-static int s_long_px = 16;
-static int s_long_size = -1;
+static int s_long_setting = -1;
+static lambda_fonts_size_t s_long_size = { .px = 16, .scale = 1 };
+static int s_caption_setting = -1;
 #endif
 static lv_obj_t *s_state_lbl;
 static lv_obj_t *s_name_lbl;    /* this gadget's own name, to tell it from the next one */
@@ -1163,37 +1160,23 @@ LV_FONT_DECLARE(muse_font_emoji_16)
 #endif
 
 #if CONFIG_LAMBDA_FONTS_ENABLE
-/* The Lambda Noto resolver and the page-width context the pager measures
- * with (muse_chat_set_caption_font_px). */
-static int s_page_px = 16;
-static int s_page_scale = 1;
-
-static const lv_font_t *lambda_pager_font(const char *text)
+/* The Lambda Noto page-width context the pager measures with. */
+static void set_lambda_pager(int width_px, lambda_fonts_size_t size)
 {
-    return lambda_fonts_resolve(text, s_page_px);
-}
-
-static void set_lambda_pager(int width_px, int px, int scale)
-{
-    s_page_px = px;
-    s_page_scale = scale > 0 ? scale : 1;
-    muse_chat_set_caption_font_px(width_px, lambda_pager_font, s_page_scale);
-}
-
-static lambda_fonts_size_t lambda_size_for_text(int size)
-{
-    return lambda_fonts_size_for_text_setting(size);
+    lambda_fonts_pager_configure(size);
+    muse_chat_set_caption_font_px(width_px, lambda_fonts_pager_font, size.scale);
 }
 
 #if CONFIG_MUSE_LATEST_REPLY
 static const lv_font_t *latest_reply_font(const char *text)
 {
-    return lambda_fonts_resolve(text, lambda_size_for_text(muse_settings_text_size()).px);
+    lambda_fonts_size_t size = lambda_fonts_size_for_text_setting(muse_settings_text_size());
+    return lambda_fonts_resolve(text, size.px);
 }
 
 static int latest_reply_scale(void)
 {
-    return lambda_size_for_text(muse_settings_text_size()).scale;
+    return lambda_fonts_size_for_text_setting(muse_settings_text_size()).scale;
 }
 #endif
 #endif
@@ -1265,7 +1248,8 @@ static int caption_line_height(void)
 static int caption_band_h(void)
 {
 #if CONFIG_LAMBDA_FONTS_ENABLE
-    return caption_line_height() + 6;
+    lambda_fonts_size_t size = lambda_fonts_size_for_text_setting(muse_settings_text_size());
+    return lambda_fonts_line_height(size.px) * size.scale + 6;
 #else
     return 2 * lv_font_get_line_height(&lv_font_unscii_8) + 2 + 2 * 2;
 #endif
@@ -1293,7 +1277,8 @@ static int caption_band_h(void)
 static const lv_font_t *caption_font_for(const char *text)
 {
 #if CONFIG_LAMBDA_FONTS_ENABLE
-    return lambda_fonts_resolve(text, 16);
+    lambda_fonts_size_t size = lambda_fonts_size_for_text_setting(muse_settings_text_size());
+    return lambda_fonts_resolve(text, size.px);
 #else
 #if CONFIG_MUSE_LATIN_FONT
 #if CONFIG_MUSE_CJK_FONT
@@ -1335,15 +1320,19 @@ static void set_caption_font(const char *caption)
 #endif
 #if CONFIG_LAMBDA_FONTS_ENABLE
     {
-        const lv_font_t *font = lambda_fonts_resolve(caption, 16);
+        lambda_fonts_size_t size = lambda_fonts_size_for_text_setting(muse_settings_text_size());
+        const lv_font_t *font = lambda_fonts_resolve(caption, size.px);
         int lines = s_lambda_lines > 0 ? s_lambda_lines : 1;
         int line_h = lv_font_get_line_height(font);
         int space = lines > 1 ? LAMBDA_LINE_SPACE : 2;
-        lv_obj_set_style_text_font(s_caption_lbl, font, 0);
+        int logical_w = SMALL_BAND_W / size.scale > 0 ? SMALL_BAND_W / size.scale : 1;
+        int logical_h = lines * line_h + (lines - 1) * space + (6 + size.scale - 1) / size.scale;
+        lambda_fonts_style_scaled_label(s_caption_lbl, font, logical_w, logical_h, size.scale,
+                                        LAMBDA_FONTS_PIVOT_BOTTOM_CENTER);
         lv_obj_set_style_text_line_space(s_caption_lbl, space, 0);
-        lv_obj_set_style_pad_hor(s_caption_lbl, LAMBDA_BAND_PAD, 0);
-        lv_obj_set_height(s_caption_lbl, lines * line_h + (lines - 1) * space + 6);
+        lv_obj_set_style_pad_hor(s_caption_lbl, (LAMBDA_BAND_PAD + size.scale - 1) / size.scale, 0);
         lv_label_set_long_mode(s_caption_lbl, LV_LABEL_LONG_MODE_DOTS);
+        lv_obj_align(s_caption_lbl, LV_ALIGN_BOTTOM_MID, 0, SMALL_BAND_Y);
         return;
     }
 #endif
@@ -1391,11 +1380,33 @@ static lv_obj_t *make_label(lv_obj_t *parent, const lv_font_t *font, uint32_t co
  * Noto 16 px script fallback when the text has CJK or Thai. */
 static void set_label_text(lv_obj_t *l, const char *text)
 {
-#if CONFIG_LAMBDA_FONTS_ENABLE
-    lv_obj_set_style_text_font(l, muse_lang_label_font(text, lv_obj_get_style_text_font(l, 0)), 0);
-#endif
+    const lv_font_t *cur = lv_obj_get_style_text_font(l, 0);
+    const lv_font_t *font = lambda_fonts_label_font(text, cur);
+    if (font != cur) {
+        lv_obj_set_style_text_font(l, font, 0);
+    }
     lv_label_set_text(l, text);
 }
+
+#if CONFIG_LAMBDA_FONTS_ENABLE
+/* The full layout's status caption box in visual pixels, set in build_screen. */
+static int s_caption_w, s_caption_h;
+
+/* Full-layout status captions follow the Text size setting's mapped font and
+ * magnification within the band's existing visual box. */
+static void style_full_caption(const char *text)
+{
+    if (!s_caption_w || !s_caption_h) {
+        lv_obj_set_style_text_font(s_caption_lbl, caption_font_for(text), 0);
+        return;
+    }
+    lambda_fonts_size_t size = lambda_fonts_size_for_text_setting(muse_settings_text_size());
+    int w = s_caption_w / size.scale > 0 ? s_caption_w / size.scale : 1;
+    int h = s_caption_h / size.scale > 0 ? s_caption_h / size.scale : 1;
+    lambda_fonts_style_scaled_label(s_caption_lbl, lambda_fonts_resolve(text, size.px), w, h, size.scale,
+                                    LAMBDA_FONTS_PIVOT_CENTER);
+}
+#endif
 
 static void show_speaker(bool on)
 {
@@ -1568,11 +1579,8 @@ static void set_answer(int which)
     s_face_bg_reply = l != NULL;   /* a reply's text reads on black, not over the picture */
     face_bg_visibility();
     if (l) {
-        lv_obj_set_style_transform_scale_x(s_reply_lbl, l->scale * 256, 0);
-        lv_obj_set_style_transform_scale_y(s_reply_lbl, l->scale * 256, 0);
-        lv_obj_set_size(s_reply_lbl, l->w / l->scale, l->h / l->scale);
-        lv_obj_set_style_transform_pivot_x(s_reply_lbl, l->w / l->scale / 2, 0);
-        lv_obj_set_style_transform_pivot_y(s_reply_lbl, l->h / l->scale / 2, 0);
+        int w = l->w / l->scale, h = l->h / l->scale;
+        lambda_fonts_style_scaled_label(s_reply_lbl, NULL, w, h, l->scale, LAMBDA_FONTS_PIVOT_CENTER);
         lv_obj_align(s_reply_lbl, LV_ALIGN_CENTER, 0, l->top + l->h / 2);
         lv_obj_set_style_text_align(s_reply_lbl, l->align, 0);
     }
@@ -1956,7 +1964,7 @@ static void layout_read(int size)
     answer_layout_t *l = &s_answers[ANSWER_READ];
     s_read_size = size;
 #if CONFIG_LAMBDA_FONTS_ENABLE
-    lambda_fonts_size_t sz = lambda_size_for_text(size);
+    lambda_fonts_size_t sz = lambda_fonts_size_for_text_setting(size);
     l->own_font = true;
     l->scale = sz.scale;
     /* Rim hints fix a narrow reading column; doubled letters wouldn't fit it. */
@@ -2009,39 +2017,34 @@ static void layout_read(int size)
     ESP_LOGI(TAG, "read pages at text size %d: %d x %d", size, l->cols, l->lines);
 }
 
-/*
- * The answer layouts, both with Muse centred. Heard: Muse a size smaller,
- * where it was if there's room, over three lines at the bottom. Read: Muse
- * small under the status line, and under it and the speaker button the
- * biggest page of reply text that fits inside the ring.
- */
-static void build_answer(lv_obj_t *face, int ring_in)
+/* The heard layout follows the Text size setting too: Noto at its mapped
+ * size, magnified for Extra large, in three lines above the bottom edge. */
+static void layout_heard(int size)
 {
-    int spk_r = (SPEAKER_PX + SPEAKER_GROW_PX) / 2;
-    int spk_x = -s_w / 2 + 8 + spk_r, spk_y = -s_h / 2 + 8 + spk_r;
-    if (muse_board->round) {
-        spk_y = -ring_in * 5 / 8;
-        int d = ring_in - spk_r - 4;   /* just inside the ring, even when swollen */
-        spk_x = -(int)sqrtf((float)(d * d - spk_y * spk_y));
-    }
-#if CONFIG_LAMBDA_FONTS_ENABLE
-    const lv_font_t *font = lambda_fonts_resolve("", 16);
-#else
-    const lv_font_t *font = caption_font();
-#endif
-    int cw = lv_font_get_glyph_width(font, 'M', ' ');
-    int pitch = lv_font_get_line_height(font) + CAPTION_LINE_SPACE;
-
     answer_layout_t *l = &s_answers[ANSWER_HEARD];
+#if CONFIG_LAMBDA_FONTS_ENABLE
+    lambda_fonts_size_t sz = lambda_fonts_size_for_text_setting(size);
+    l->own_font = true;
+    l->scale = sz.scale;
+    if (l->scale > 1 && muse_board->rim_controls) {
+        l->scale = 1;
+    }
+    l->font = lambda_fonts_resolve("", sz.px);
+#else
+    (void)size;
+    l->font = caption_font();
+    l->scale = 1;
+#endif
     int cell = s_canvas_px / MUSE_PX_W - 1;
     cell = cell > MINI_CELL_PX ? cell : MINI_CELL_PX;
-    l->font = font;
-    l->scale = 1;
     l->px = MUSE_PX_W * cell;
     l->y = s_big_y;
     l->align = LV_TEXT_ALIGN_CENTER;
-    int h = 3 * pitch - CAPTION_LINE_SPACE;
+    int cw = lv_font_get_glyph_width(l->font, 'M', ' ') * l->scale;
+    int pitch = (lv_font_get_line_height(l->font) + CAPTION_LINE_SPACE) * l->scale;
+    int h = 3 * pitch - CAPTION_LINE_SPACE * l->scale;
     int art_bottom = l->y + l->px / 2 - ART_BLANK_ROWS * cell;
+    int ring_in = s_ring_in;
     set_reply_box(l, CAPTION_W / cw, 3, reply_bottom(CAPTION_W, ring_in) - h, cw, pitch);
     for (int c = 24; c > l->cols; c--) {   /* wider if it still clears Muse */
         int top = reply_bottom(c * cw, ring_in) - h;
@@ -2062,14 +2065,37 @@ static void build_answer(lv_obj_t *face, int ring_in)
     if (l->top < art_bottom + 6) {
         l->y -= art_bottom + 6 - l->top;   /* no room under Muse: it moves up */
     }
+}
 
+/*
+ * The answer layouts, both with Muse centred. Heard: Muse a size smaller,
+ * where it was if there's room, over three lines at the bottom. Read: Muse
+ * small under the status line, and under it and the speaker button the
+ * biggest page of reply text that fits inside the ring.
+ */
+static void build_answer(lv_obj_t *face, int ring_in)
+{
+    int spk_r = (SPEAKER_PX + SPEAKER_GROW_PX) / 2;
+    int spk_x = -s_w / 2 + 8 + spk_r, spk_y = -s_h / 2 + 8 + spk_r;
+    if (muse_board->round) {
+        spk_y = -ring_in * 5 / 8;
+        int d = ring_in - spk_r - 4;   /* just inside the ring, even when swollen */
+        spk_x = -(int)sqrtf((float)(d * d - spk_y * spk_y));
+    }
+#if CONFIG_LAMBDA_FONTS_ENABLE
+    const lv_font_t *font = lambda_fonts_resolve("", 16);
+#else
+    const lv_font_t *font = caption_font();
+#endif
     s_ring_in = ring_in;
-    l = &s_answers[ANSWER_READ];
+    layout_heard(muse_settings_text_size());
+
+    answer_layout_t *l = &s_answers[ANSWER_READ];
     int status_bottom = (muse_board->rim_controls ? 40 : 20 + s_dy) + 16 - s_h / 2;
     l->px = MUSE_PX_W * MINI_CELL_PX;
     l->y = status_bottom + 2 + l->px / 2;   /* its sparkles clear of the status line */
     l->align = LV_TEXT_ALIGN_CENTER;
-    art_bottom = l->y + l->px / 2 - ART_BLANK_ROWS * MINI_CELL_PX;
+    int art_bottom = l->y + l->px / 2 - ART_BLANK_ROWS * MINI_CELL_PX;
     s_read_top = (art_bottom > spk_y + spk_r ? art_bottom : spk_y + spk_r) + 8;
     layout_read(muse_settings_text_size());
     ESP_LOGI(TAG, "reply pages: %d x %d heard", s_answers[ANSWER_HEARD].cols, s_answers[ANSWER_HEARD].lines);
@@ -2154,12 +2180,10 @@ static int long_glyph_px(uint32_t letter, uint32_t next)
 static void configure_long_lambda(void)
 {
     int size = muse_settings_text_size();
-    s_long_size = size;
-    lambda_fonts_size_t sz = lambda_size_for_text(size);
-    s_long_px = sz.px;
-    s_long_scale = sz.scale;
+    s_long_setting = size;
+    lambda_fonts_size_t sz = lambda_fonts_size_for_text_setting(size);
+    s_long_size = sz;
     const lv_font_t *font = lambda_fonts_resolve("", sz.px);
-    s_long_font = font;
     int top = LONG_MUSE_TOP + s_canvas_px - ART_BLANK_ROWS * (s_canvas_px / MUSE_PX_W) + 14;
     int line_h = lv_font_get_line_height(font);
     int pitch = (line_h + LONG_LINE_SPACE) * sz.scale;
@@ -2172,19 +2196,14 @@ static void configure_long_lambda(void)
     if (cols < 1) {
         cols = 1;
     }
-    set_lambda_pager(w, sz.px, sz.scale);
-    lv_obj_set_style_text_font(s_caption_lbl, font, 0);
+    set_lambda_pager(w, sz);
     lv_obj_set_style_text_line_space(s_caption_lbl, LONG_LINE_SPACE, 0);
     lv_obj_set_style_pad_all(s_caption_lbl, 0, 0);
     lv_obj_set_style_bg_opa(s_caption_lbl, LV_OPA_TRANSP, 0);
     lv_obj_set_style_text_align(s_caption_lbl, LV_TEXT_ALIGN_LEFT, 0);
     int box_w = w / sz.scale > 0 ? w / sz.scale : 1;
     int box_h = lines * (line_h + LONG_LINE_SPACE) - LONG_LINE_SPACE;
-    lv_obj_set_size(s_caption_lbl, box_w, box_h);
-    lv_obj_set_style_transform_scale_x(s_caption_lbl, sz.scale * 256, 0);
-    lv_obj_set_style_transform_scale_y(s_caption_lbl, sz.scale * 256, 0);
-    lv_obj_set_style_transform_pivot_x(s_caption_lbl, box_w / 2, 0);
-    lv_obj_set_style_transform_pivot_y(s_caption_lbl, 0, 0);
+    lambda_fonts_style_scaled_label(s_caption_lbl, font, box_w, box_h, sz.scale, LAMBDA_FONTS_PIVOT_TOP_CENTER);
     lv_obj_align(s_caption_lbl, LV_ALIGN_TOP_MID, 0, top);
     muse_state_set_page(cols, lines);
     muse_state_set_cjk_page(0, 0);
@@ -2198,11 +2217,9 @@ static void configure_long_lambda(void)
 static const lv_font_t *long_caption_font(const char *text)
 {
 #if CONFIG_LAMBDA_FONTS_ENABLE
-    lambda_fonts_size_t sz = lambda_size_for_text(muse_settings_text_size());
-    s_long_px = sz.px;
-    s_long_scale = sz.scale;
-    s_long_font = lambda_fonts_resolve(text, sz.px);
-    return s_long_font;
+    lambda_fonts_size_t sz = lambda_fonts_size_for_text_setting(muse_settings_text_size());
+    s_long_size = sz;
+    return lambda_fonts_resolve(text, sz.px);
 #else
 #if CONFIG_MUSE_CJK_FONT
     if (muse_text_has_cjk(text)) {
@@ -2236,17 +2253,8 @@ static void configure_full_label(int scale)
     }
     int w = s_w / scale;
     int h = s_full_reply_h / scale;
-    if (w < 1) {
-        w = 1;
-    }
-    if (h < 1) {
-        h = 1;
-    }
-    lv_obj_set_size(s_caption_lbl, w, h);
-    lv_obj_set_style_transform_scale_x(s_caption_lbl, scale * 256, 0);
-    lv_obj_set_style_transform_scale_y(s_caption_lbl, scale * 256, 0);
-    lv_obj_set_style_transform_pivot_x(s_caption_lbl, w / 2, 0);
-    lv_obj_set_style_transform_pivot_y(s_caption_lbl, 0, 0);
+    lambda_fonts_style_scaled_label(s_caption_lbl, s_full_font, w > 0 ? w : 1, h > 0 ? h : 1, scale,
+                                    LAMBDA_FONTS_PIVOT_TOP_CENTER);
 }
 #endif
 
@@ -2256,12 +2264,11 @@ static void configure_full_label(int scale)
 static void set_full_font(void)
 {
 #if CONFIG_LAMBDA_FONTS_ENABLE
-    lambda_fonts_size_t sz = lambda_size_for_text(muse_settings_text_size());
-    s_full_scale = sz.scale;
+    lambda_fonts_size_t sz = lambda_fonts_size_for_text_setting(muse_settings_text_size());
+    s_full_size = sz;
     s_full_font = lambda_fonts_resolve(lv_label_get_text(s_caption_lbl), sz.px);
-    lv_obj_set_style_text_font(s_caption_lbl, s_full_font, 0);
     lv_obj_set_style_text_line_space(s_caption_lbl, CAPTION_LINE_SPACE, 0);
-    configure_full_label(s_full_scale);
+    configure_full_label(sz.scale);
 #else
 #if CONFIG_MUSE_CJK_FONT || CONFIG_MUSE_LATIN_FONT
     const char *text = lv_label_get_text(s_caption_lbl);
@@ -2289,17 +2296,19 @@ static void set_full_font(void)
 static int full_glyph_px(uint32_t letter, uint32_t next)
 {
 #if CONFIG_LAMBDA_FONTS_ENABLE
-    return lv_font_get_glyph_width(s_full_font, letter, next) * s_full_scale;
+    return lv_font_get_glyph_width(s_full_font, letter, next) * s_full_size.scale;
 #else
     return lv_font_get_glyph_width(s_full_font, letter, next);
 #endif
 }
 
+#if !CONFIG_LAMBDA_FONTS_ENABLE
 /* Lines of `font` with `space` between them in the full-screen caption. */
 static int full_rows(const lv_font_t *font, int space)
 {
     return (s_full_reply_h - 4 + space) / (lv_font_get_line_height(font) + space);
 }
+#endif
 
 /* Picks the reply font for the Text size setting and pages replies to fit it:
  * unscii-8's fixed cell (the band's font), or Montserrat 14, 16, 20 or 28. The pager
@@ -2310,12 +2319,12 @@ static void apply_text_size(void)
 {
 #if CONFIG_LAMBDA_FONTS_ENABLE
     int size = muse_settings_text_size();
-    if (size == s_full_size) {
+    if (size == s_full_setting) {
         return;
     }
-    s_full_size = size;
-    lambda_fonts_size_t sz = lambda_size_for_text(size);
-    s_full_scale = sz.scale;
+    s_full_setting = size;
+    lambda_fonts_size_t sz = lambda_fonts_size_for_text_setting(size);
+    s_full_size = sz;
     s_full_font = lambda_fonts_resolve(lv_label_get_text(s_caption_lbl), sz.px);
     int lines = full_rows_scaled(s_full_font, sz.scale);
     if (lines < 1) {
@@ -2328,7 +2337,7 @@ static void apply_text_size(void)
     muse_state_set_page(cols, lines);
     muse_state_set_cjk_page(0, 0);
     muse_state_set_latin_page(0, 0);
-    set_lambda_pager(s_w - 6 * sz.scale, sz.px, sz.scale);
+    set_lambda_pager(s_w - 6 * sz.scale, sz);
     if (s_full_reply) {
         set_full_font();
     }
@@ -2342,10 +2351,10 @@ static void apply_text_size(void)
         [MUSE_TEXT_XLARGE] = &lv_font_montserrat_28,
     };
     int size = muse_settings_text_size();
-    if (size == s_full_size) {
+    if (size == s_full_setting) {
         return;
     }
-    s_full_size = size;
+    s_full_setting = size;
     s_full_font = SIZES[size];
     int lines = full_rows(s_full_font, CAPTION_LINE_SPACE);
     if (lines < 1) {
@@ -2877,10 +2886,15 @@ static void build_screen(void)
         return;
     }
     /* Fixed height: a longer caption ends in dots rather than growing into the ring. */
-    lv_obj_set_size(s_caption_lbl, rim_line_w(CAPTION_W, s_h / 2 + cap_top, s_h / 2 + cap_top + cap_h - 1), cap_h);
+    int cap_w = rim_line_w(CAPTION_W, s_h / 2 + cap_top, s_h / 2 + cap_top + cap_h - 1);
+    lv_obj_set_size(s_caption_lbl, cap_w, cap_h);
     lv_obj_set_style_text_line_space(s_caption_lbl, CAPTION_LINE_SPACE, 0);
     lv_label_set_long_mode(s_caption_lbl, LV_LABEL_LONG_MODE_DOTS);
     lv_obj_align(s_caption_lbl, LV_ALIGN_CENTER, 0, cap_top + cap_h / 2);
+#if CONFIG_LAMBDA_FONTS_ENABLE
+    s_caption_w = cap_w;
+    s_caption_h = cap_h;
+#endif
 
     /* Chunky level meter. */
     int span = METER_SEGS * (METER_SEG_PX + METER_GAP_PX) - METER_GAP_PX;
@@ -4396,7 +4410,11 @@ static void update_status(muse_mode_t mode, float now)
     MUSE_CAPTION_BSS static char caption[MUSE_CAPTION_MAX];
     bool fresh = muse_state_caption(caption, sizeof(caption), &s_caption_version);
 #if CONFIG_LAMBDA_FONTS_ENABLE
-    if (s_long && muse_settings_text_size() != s_long_size) {
+    if (muse_settings_text_size() != s_caption_setting) {
+        s_caption_setting = muse_settings_text_size();
+        fresh = true;   /* restyle the band/caption at the new mapped size */
+    }
+    if (s_long && muse_settings_text_size() != s_long_setting) {
         configure_long_lambda();
         fresh = true;
     }
@@ -4419,18 +4437,18 @@ static void update_status(muse_mode_t mode, float now)
 #endif
         if (muse_settings_text_size() != s_read_size) {
             layout_read(muse_settings_text_size());
-            if (s_page_for == ANSWER_READ) {
+            layout_heard(muse_settings_text_size());
+            if (s_page_for >= 0) {
                 s_page_for = -1;   /* its pages wrap again for the new size */
             }
-            relaid = s_answer == ANSWER_READ;   /* set_answer() puts the label in its new place */
+            relaid = s_answer >= 0;   /* set_answer() puts the label in its new place */
         }
         if (layout != s_page_for) {
             s_page_for = layout;
 #if CONFIG_LAMBDA_FONTS_ENABLE
             {
-                int px = layout == ANSWER_READ ? lambda_size_for_text(muse_settings_text_size()).px : 16;
-                int scale = layout == ANSWER_READ ? s_answers[layout].scale : 1;
-                set_lambda_pager(s_answers[layout].w, px, scale);
+                lambda_fonts_size_t sz = lambda_fonts_size_for_text_setting(muse_settings_text_size());
+                set_lambda_pager(s_answers[layout].w, sz);
             }
 #else
             muse_chat_set_caption_px(s_answers[layout].w, reply_glyph_px);
@@ -4499,8 +4517,8 @@ static void update_status(muse_mode_t mode, float now)
         muse_theme_set_style_text_color(lbl, lv_color_hex(activity ? accent : COLOR_CAPTION), 0);
         if (answer >= 0) {
 #if CONFIG_LAMBDA_FONTS_ENABLE
-            int px = answer == ANSWER_READ ? lambda_size_for_text(muse_settings_text_size()).px : 16;
-            s_answers[answer].font = lambda_fonts_resolve(shown, px);
+            lambda_fonts_size_t sz = lambda_fonts_size_for_text_setting(muse_settings_text_size());
+            s_answers[answer].font = lambda_fonts_resolve(shown, sz.px);
 #endif
             lv_obj_set_style_text_font(lbl, s_answers[answer].font, 0);
         }
@@ -4511,7 +4529,14 @@ static void update_status(muse_mode_t mode, float now)
             set_caption_font(shown);
         }
         if (lbl == s_caption_lbl ? !s_small : !s_answers[answer].own_font) {
-            lv_obj_set_style_text_font(lbl, caption_font_for(shown), 0);
+#if CONFIG_LAMBDA_FONTS_ENABLE
+            if (lbl == s_caption_lbl && !s_small) {
+                style_full_caption(shown);
+            } else
+#endif
+            {
+                lv_obj_set_style_text_font(lbl, caption_font_for(shown), 0);
+            }
         }
 #endif
         if (lbl == s_caption_lbl && shown == caption) {
@@ -4559,7 +4584,7 @@ static void update_status(muse_mode_t mode, float now)
 #endif
 #if CONFIG_MUSE_SMALL_FULL_REPLY && CONFIG_LAMBDA_FONTS_ENABLE
     if (s_small && !s_long && s_full_reply) {
-        configure_full_label(s_full_scale);
+        configure_full_label(s_full_size.scale);
     }
 #endif
     update_power(now);
