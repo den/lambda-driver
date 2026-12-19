@@ -15,6 +15,7 @@
 set(srcs)
 if(CONFIG_LAMBDA_FONTS_ENABLE)
     list(APPEND srcs
+        "lambda_fonts.c"
         "fonts/lambda_font_latin_16.c"
         "fonts/lambda_font_latin_20.c"
         "fonts/lambda_font_tc_16.c"
@@ -28,5 +29,4 @@ endif()
 idf_component_register(
     SRCS ${srcs}
     INCLUDE_DIRS "."
-    REQUIRES muse
 )

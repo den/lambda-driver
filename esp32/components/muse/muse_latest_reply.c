@@ -37,6 +37,7 @@ static uint32_t s_revision;
 static uint32_t s_epoch;   /* the account the copy shown is from (muse_review_snapshot_t.epoch) */
 static uint32_t s_withdrawn;   /* muse_review_snapshot_t.withdrawn when the copy shown was taken */
 static muse_latest_reply_font_t s_font_for;
+static muse_latest_reply_scale_t s_scale_for;
 #if LV_USE_SNAPSHOT
 static atomic_int s_bench_action;
 bool muse_latest_reply_bench(const char *command)
@@ -65,9 +66,47 @@ static void prepare_display(char *text, bool shortened)
     memcpy(text + end, "...", 4);
 }
 
+static int s_applied_scale = 1;
+
+static int reply_scale(void)
+{
+    int scale = s_scale_for ? s_scale_for() : 1;
+    return scale > 0 ? scale : 1;
+}
+
+/* The reply label's font and magnification, at its full visual width (308 px). */
+static void style_label(lv_obj_t *label, const char *text)
+{
+    lv_obj_set_style_text_font(label, s_font_for(text), 0);
+    int scale = reply_scale();
+    s_applied_scale = scale;
+    int w = 308 / scale;
+    if (w < 1) {
+        w = 1;
+    }
+    lv_obj_set_width(label, w);
+    lv_obj_set_style_transform_scale_x(label, scale * 256, 0);
+    lv_obj_set_style_transform_scale_y(label, scale * 256, 0);
+    lv_obj_set_style_transform_pivot_x(label, 0, 0);
+    lv_obj_set_style_transform_pivot_y(label, 0, 0);
+}
+
+/* A transformed label's visual height counts for scrolling too. */
+static void update_scroll_extent(int scale)
+{
+    int extra = 0;
+    if (scale > 1 && s_label) {
+        lv_obj_update_layout(s_label);
+        extra = lv_obj_get_height(s_label) * (scale - 1);
+    }
+    lv_obj_set_style_pad_bottom(s_scroll, 4 + extra, 0);
+}
+
 /* Keep the main screen's caption font and let LVGL measure the full label. */
 static void layout_reply(void)
 {
+    lv_obj_update_layout(s_scroll);
+    update_scroll_extent(reply_scale());
     lv_obj_update_layout(s_scroll);
     lv_obj_scroll_to_y(s_scroll, 0, LV_ANIM_OFF);
 }
@@ -92,11 +131,11 @@ static void load_reply(void)
     s_withdrawn = snapshot.withdrawn;
     if (snapshot.available) {
         prepare_display(s_display, snapshot.shortened);
-        lv_obj_set_style_text_font(s_label, s_font_for(s_display), 0);
+        style_label(s_label, s_display);
         lv_label_set_text_static(s_label, s_display);
     } else {
         const char *none = muse_lang_menu(snapshot.failed ? "Latest reply unavailable" : "No reply yet");
-        lv_obj_set_style_text_font(s_label, s_font_for(none), 0);
+        style_label(s_label, none);
         lv_label_set_text(s_label, none);
     }
     lv_obj_add_flag(s_new, LV_OBJ_FLAG_HIDDEN);
@@ -145,16 +184,15 @@ static void new_reply_cb(lv_event_t *event)
      * amount, so tapping doesn't jump the text under the reader's finger.
      * Scrolling to zero then brings the new answer into view naturally. */
     s_label = lv_label_create(s_scroll);
-    lv_obj_set_width(s_label, 308);
     lv_label_set_long_mode(s_label, LV_LABEL_LONG_WRAP);
-    lv_obj_set_style_text_font(s_label, s_font_for(s_display), 0);
+    style_label(s_label, s_display);
     muse_theme_set_style_text_color(s_label, lv_color_hex(0xd8d2ff), 0);
     lv_obj_set_style_text_line_space(s_label, 6, 0);
     lv_obj_set_style_text_align(s_label, LV_TEXT_ALIGN_LEFT, 0);
     lv_obj_remove_flag(s_label, LV_OBJ_FLAG_CLICKABLE);
     lv_label_set_text_static(s_label, s_display);
     lv_obj_update_layout(s_label);
-    int shift = lv_obj_get_height(s_label) + 24;
+    int shift = lv_obj_get_height(s_label) * reply_scale() + 24;
     lv_obj_set_y(s_previous_label, shift);
     lv_obj_update_layout(s_scroll);
     lv_obj_scroll_to_y(s_scroll, old_y + shift, LV_ANIM_OFF);
@@ -173,7 +211,14 @@ static void new_reply_cb(lv_event_t *event)
 
 void muse_latest_reply_build(lv_obj_t *tileview, muse_latest_reply_font_t font_for)
 {
+    muse_latest_reply_build_scaled(tileview, font_for, NULL);
+}
+
+void muse_latest_reply_build_scaled(lv_obj_t *tileview, muse_latest_reply_font_t font_for,
+                                    muse_latest_reply_scale_t scale_for)
+{
     s_font_for = font_for;
+    s_scale_for = scale_for;
     s_tile = lv_tileview_add_tile(tileview, 0, 0, LV_DIR_RIGHT);
     muse_theme_set_style_bg_color(s_tile, lv_color_black(), 0);
     lv_obj_set_style_bg_opa(s_tile, LV_OPA_COVER, 0);
@@ -198,9 +243,8 @@ void muse_latest_reply_build(lv_obj_t *tileview, muse_latest_reply_font_t font_f
     lv_obj_set_style_width(s_scroll, 2, LV_PART_SCROLLBAR);
 
     s_label = lv_label_create(s_scroll);
-    lv_obj_set_width(s_label, 308);
     lv_label_set_long_mode(s_label, LV_LABEL_LONG_WRAP);
-    lv_obj_set_style_text_font(s_label, s_font_for(muse_lang_menu("No reply yet")), 0);
+    style_label(s_label, muse_lang_menu("No reply yet"));
     muse_theme_set_style_text_color(s_label, lv_color_hex(0xd8d2ff), 0);
     lv_obj_set_style_text_line_space(s_label, 6, 0);
     lv_obj_set_style_text_align(s_label, LV_TEXT_ALIGN_LEFT, 0);
@@ -267,6 +311,14 @@ void muse_latest_reply_tick(void)
     }
 #endif
     if (!s_visible || s_transition) return;
+    if (s_label) {
+        int before = s_applied_scale;
+        style_label(s_label, lv_label_get_text(s_label));
+        if (s_applied_scale != before) {
+            update_scroll_extent(s_applied_scale);
+            lv_obj_update_layout(s_scroll);
+        }
+    }
     muse_review_snapshot_t snapshot;
     muse_review_snapshot(NULL, 0, &snapshot);
     if (snapshot.epoch != s_epoch || snapshot.withdrawn != s_withdrawn) {

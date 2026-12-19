@@ -40,9 +40,43 @@ Measured from the generated files:
 
 The bitmap totals are about 1.47 MiB at 16 px and 2.28 MiB at 20 px (3.75 MiB
 for both sizes); the C files also carry glyph descriptors and cmaps, about
-26 MiB of source text in total. The raw Noto metrics differ by script, so a
-consumer that draws mixed scripts must normalize line height and baseline for
-each size.
+26 MiB of source text in total. The raw Noto metrics differ by script, so
+`lambda_fonts.c` wraps every script font with shared normalized metrics per
+size: 16 px reports line height 31 and base line 9, and 20 px reports 38 and
+11, matching the largest raw metrics in the set. `LAMBDA_FONTS_ENABLE` selects
+LVGL's `LV_FONT_FMT_TXT_LARGE` because the CJK subsets carry more than 64 KB of
+glyph data.
+
+## Resolver
+
+`lambda_fonts.h` exposes the script classification and font selection used by
+replies and captions:
+
+- `lambda_fonts_classify(text)` returns JP when kana is present, TH when Thai
+  is present, TC for other CJK, and Latin otherwise. `lambda_fonts_scan(text)`
+  reports the individual Han, kana, Thai and CJK flags, and
+  `lambda_fonts_is_{han,kana,thai}` test single code points.
+- `lambda_fonts_resolve(text, px)` returns the normalized Noto Sans Latin
+  primary with the script fallback chain for `text`: JP for kana, TH for Thai,
+  TC otherwise, with JP as the fallback for Han glyphs missing from TC. The
+  chain includes the other script fonts after that so mixed lines still draw.
+- `lambda_fonts_script_chain(text, px)` returns only that script fallback
+  chain (NULL for Latin-only text), and `lambda_fonts_script_font(script, px)`
+  returns one script's normalized font chain. They let the live-call subtitle
+  compositor and menu label fallback reuse the same fonts without duplicating
+  script rules.
+- `lambda_fonts_size_for_text_setting(setting)` maps the Text size setting
+  order (`MUSE_TEXT_XSMALL`..`MUSE_TEXT_XLARGE`): Extra small and Small are
+  16 px, Medium and Large are 20 px, and Extra large is 16 px doubled.
+  `lambda_fonts_line_height(px)` and `lambda_fonts_base_line(px)` report the
+  shared metrics.
+
+The resolver is compiled only when `CONFIG_LAMBDA_FONTS_ENABLE` is on. With
+the option off, the component registers no sources and the existing Unifont
+and Montserrat reply/caption paths run unchanged. The simulator test target
+`muse_lambda_fonts_test` (`muse_lambda_fonts_{resolver,ui,compact,long,latest}`
+in CTest) checks classification, glyph availability, shared metrics, size
+mapping, paging/layout fit and Latest Reply with real LVGL.
 
 ## Coverage
 
