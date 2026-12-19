@@ -502,7 +502,7 @@ if(BUILD_TESTING AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_simulator.py
     if(MUSE_SIM_SANITIZERS)
         target_link_options(muse_lambda_fonts_test PRIVATE -fsanitize=address,undefined -fno-omit-frame-pointer)
     endif()
-    foreach(mode resolver ui compact long latest)
+    foreach(mode resolver ui compact long latest subs)
         add_test(NAME muse_lambda_fonts_${mode} COMMAND muse_lambda_fonts_test ${mode})
         set_tests_properties(muse_lambda_fonts_${mode} PROPERTIES
             ENVIRONMENT "SDL_VIDEODRIVER=dummy;SDL_AUDIODRIVER=dummy;ASAN_OPTIONS=detect_leaks=0:halt_on_error=1"
