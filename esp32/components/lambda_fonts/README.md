@@ -1,0 +1,108 @@
+# lambda_fonts
+
+Opt-in Noto Sans Medium font set for the fork's Latin, Traditional Chinese,
+Japanese and Thai replies and captions. The component is named consistently
+with `lambda_tts` and is off by default: `CONFIG_LAMBDA_FONTS_ENABLE` (`Kconfig`)
+depends on `MUSE_ENABLED` and defaults to `n`. With the option off the
+`CMakeLists.txt` registers no source files, so none of the generated font data
+is linked into the image. Only the Personal build turns it on
+(`devices/sdkconfig.lambda-driver`).
+
+## Generated fonts
+
+All eight files are LVGL 9 bitmap fonts, 4 bpp, generated without compression by
+`tools/muse/gen_lambda_fonts.sh` with `lv_font_conv@1.5.3`. Each file exposes one
+`lv_font_t`:
+
+| Symbol | File | Source | Size |
+|---|---|---|---|
+| `lambda_font_latin_16` | `fonts/lambda_font_latin_16.c` | Noto Sans Medium 2.015 | 16 px |
+| `lambda_font_latin_20` | `fonts/lambda_font_latin_20.c` | Noto Sans Medium 2.015 | 20 px |
+| `lambda_font_tc_16` | `fonts/lambda_font_tc_16.c` | Noto Sans TC Medium 2.004 | 16 px |
+| `lambda_font_tc_20` | `fonts/lambda_font_tc_20.c` | Noto Sans TC Medium 2.004 | 20 px |
+| `lambda_font_jp_16` | `fonts/lambda_font_jp_16.c` | Noto Sans JP Medium 2.004 | 16 px |
+| `lambda_font_jp_20` | `fonts/lambda_font_jp_20.c` | Noto Sans JP Medium 2.004 | 20 px |
+| `lambda_font_thai_16` | `fonts/lambda_font_thai_16.c` | Noto Sans Thai Medium 2.002 (loopless) | 16 px |
+| `lambda_font_thai_20` | `fonts/lambda_font_thai_20.c` | Noto Sans Thai Medium 2.002 (loopless) | 20 px |
+
+Measured from the generated files:
+
+| Font | Glyphs | Bitmap bytes | Raw line height / base line |
+|---|---:|---:|---:|
+| `lambda_font_latin_16` | 394 | 23,942 | 22 / 4 |
+| `lambda_font_latin_20` | 394 | 35,358 | 27 / 5 |
+| `lambda_font_tc_16` | 5,800 | 697,770 | 31 / 9 |
+| `lambda_font_tc_20` | 5,800 | 1,081,375 | 38 / 11 |
+| `lambda_font_jp_16` | 6,832 | 815,557 | 31 / 9 |
+| `lambda_font_jp_20` | 6,832 | 1,266,565 | 38 / 11 |
+| `lambda_font_thai_16` | 87 | 3,274 | 19 / 5 |
+| `lambda_font_thai_20` | 87 | 4,765 | 23 / 6 |
+
+The bitmap totals are about 1.47 MiB at 16 px and 2.28 MiB at 20 px (3.75 MiB
+for both sizes); the C files also carry glyph descriptors and cmaps, about
+26 MiB of source text in total. The raw Noto metrics differ by script, so a
+consumer that draws mixed scripts must normalize line height and baseline for
+each size.
+
+## Coverage
+
+- **Latin.** U+0020-007E, Latin-1 and Latin Extended-A U+00C0-017F, U+01A0-01B0
+  and Vietnamese U+1EA0-1EF9: all 394 code points are present.
+- **Traditional Chinese.** `charset_tc.txt` holds the existing 5,809-code-point
+  set: Big5 common-use hanzi, Cantonese extras, kana and CJK
+  punctuation/fullwidth forms. The pinned Noto Sans TC Medium source supplies
+  5,800 glyphs; the nine code points absent from the source are U+2017, U+201B,
+  U+201F, U+2023, U+2024, U+3040, U+3097, U+3098 and U+FF00.
+- **Japanese.** The 6,355 kanji code points of JIS X 0208 (rows 16-84, decoded
+  from EUC-JP by the generator), kana U+3040-30FF, CJK punctuation U+3000-303F
+  and fullwidth forms U+FF00-FFEF: 6,832 glyphs.
+- **Thai.** U+0E00-0E7F, 87 glyphs present in the loopless font. The font's
+  static glyph positions keep combining marks; there is no complex shaping.
+
+Korean and CJK outside these subsets are not covered.
+
+## Sources and pinned hashes
+
+`tools/muse/gen_lambda_fonts.sh` downloads these files at pinned commits and
+checks each SHA-256 before generating anything:
+
+- `notofonts/noto-cjk` commit
+  `f8d157532fbfaeda587e826d4cd5b21a49186f7c`
+  - `Sans/SubsetOTF/TC/NotoSansTC-Medium.otf`:
+    `bf206dca0975779bac71cb49a037a364156ca98a0c431b1b7d6b29fb8952ac7e`
+  - `Sans/SubsetOTF/JP/NotoSansJP-Medium.otf`:
+    `f396a3b57256e4515be9cb41f7aac54766d654890082a9f1b5c2451b5c093d8a`
+- `notofonts/notofonts.github.io` commit
+  `1b7533d520de10deaac4179bd5c4735410868e2f`
+  - `fonts/NotoSans/unhinted/ttf/NotoSans-Medium.ttf`:
+    `220e74546aee1b9a17cd50025dd917a064d0224e653f562287446c2328e4160b`
+  - `fonts/NotoSansThai/unhinted/ttf/NotoSansThai-Medium.ttf`:
+    `043a0473caaca159557b0965709cbef586125167771e7714cc7163960175d2f9`
+
+The loopless Noto Sans Thai file is used for closer family consistency; the
+looped file is only a reference and is not downloaded or generated. The source
+OTF/TTF files are not committed to the repository.
+
+## Regenerate
+
+From `esp32/`:
+
+```sh
+tools/muse/gen_lambda_fonts.sh
+```
+
+Needs `curl`, `shasum`, `python3` and `npx` (which fetches
+`lv_font_conv@1.5.3`). The script reads `charset_tc.txt`, derives the JIS X 0208
+kanji list with Python's EUC-JP codec, generates all eight files into a
+temporary directory and copies them over `fonts/` only after every source hash
+and every conversion succeeds. A failed download or checksum leaves the
+checked-in fonts untouched.
+
+## License and notices
+
+The fonts are conversions of unaltered subsets of Noto Sans TC/JP Medium (Noto
+Sans CJK, © 2014-2021 Adobe) and Noto Sans/Noto Sans Thai Medium (© 2022 The
+Noto Project Authors), licensed under the SIL Open Font License, Version 1.1.
+`OFL.txt` carries the copyright notices and the full license. Each generated
+C file repeats its source notice above `lv_font_conv`'s header and includes
+`lvgl.h` instead of `lvgl/lvgl.h`.
