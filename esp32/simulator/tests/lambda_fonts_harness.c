@@ -41,6 +41,7 @@
 #include "../../components/muse/muse_subs.h"
 #include "../../components/muse/muse_subs_core.h"
 #include "muse_review.h"
+#include "muse_type.h"
 
 static const char *const SAMPLE_TC = "你好，世界！今天天氣很好。";
 static const char *const SAMPLE_JP = "こんにちは世界、今日はいい天気です。";
@@ -187,6 +188,45 @@ static void test_resolver(void)
         lv_font_glyph_release_draw_data(&g);
     }
     lv_draw_buf_destroy(draw_buf);
+
+    /* Existing UI primaries gain only the Noto script fallback: Latin text
+     * returns the primary unchanged, CJK/Thai text wraps it with the #11
+     * chain while keeping the primary's metrics. */
+    static const lv_font_t *const PRIMARIES[] = {
+        &lv_font_montserrat_14, &lv_font_montserrat_20, &lv_font_unscii_8, &lv_font_unscii_16,
+    };
+    for (size_t i = 0; i < sizeof(PRIMARIES) / sizeof(PRIMARIES[0]); i++) {
+        const lv_font_t *base = PRIMARIES[i];
+        assert(muse_lang_label_font(SAMPLE_LATIN, base) == base);
+        assert(muse_lang_label_font("café 123", base) == base);
+        assert(muse_lang_label_font("", base) == base);
+        static const struct {
+            const char *text;
+            lambda_fonts_script_t script;
+            uint32_t cp;
+        } CASES[] = {
+            { SAMPLE_TC, LAMBDA_FONTS_SCRIPT_TC, 0x4F60 },
+            { SAMPLE_JP, LAMBDA_FONTS_SCRIPT_JP, 0x3053 },
+            { SAMPLE_TH, LAMBDA_FONTS_SCRIPT_THAI, 0x0E2A },
+        };
+        for (size_t k = 0; k < sizeof(CASES) / sizeof(CASES[0]); k++) {
+            const lv_font_t *f = muse_lang_label_font(CASES[k].text, base);
+            assert(f != base);
+            assert(f->line_height == base->line_height);
+            assert(f->base_line == base->base_line);
+            assert(f->fallback == lambda_fonts_script_chain(CASES[k].text, 16));
+            assert(resolved_for(f, CASES[k].cp) ==
+                   (uintptr_t)lambda_fonts_script_font(CASES[k].script, 16));
+            assert(resolved_for(f, 'H') != (uintptr_t)lambda_fonts_script_font(CASES[k].script, 16));
+            assert(muse_lang_label_font(CASES[k].text, f) == f);
+            /* Mixed Latin and script text: Latin stays on the primary, the
+             * script glyph comes from the selected Noto chain. */
+            char mixed[96];
+            snprintf(mixed, sizeof(mixed), "Muse %s", CASES[k].text);
+            const lv_font_t *m = muse_lang_label_font(mixed, base);
+            assert(m == f);
+        }
+    }
     lv_deinit();
     printf("resolver: TC/JP/TH/Latin classification, shared metrics and glyphs OK\n");
 }
@@ -485,6 +525,132 @@ static void test_latest(void)
     printf("latest: Latest Reply fonts, sizes and layout fit OK\n");
 }
 
+static lv_obj_t *find_label(lv_obj_t *obj, const char *needle, bool exact)
+{
+    if (lv_obj_check_type(obj, &lv_label_class)) {
+        const char *text = lv_label_get_text(obj);
+        if (text && (exact ? !strcmp(text, needle) : strstr(text, needle) != NULL)) {
+            return obj;
+        }
+    }
+    uint32_t n = lv_obj_get_child_count(obj);
+    for (uint32_t i = 0; i < n; i++) {
+        lv_obj_t *found = find_label(lv_obj_get_child(obj, (int32_t)i), needle, exact);
+        if (found) {
+            return found;
+        }
+    }
+    return NULL;
+}
+
+static void check_wrapped_glyphs(const lv_font_t *font, const char *text)
+{
+    const char *p = text;
+    while (*p) {
+        uint32_t cp = decode_cp(&p);
+        if (cp < 0x20) {
+            continue;
+        }
+        lv_font_glyph_dsc_t g;
+        assert(lv_font_get_glyph_dsc(font, &g, cp, 0));
+        assert(!g.is_placeholder);
+        assert(g.resolved_font != NULL);
+        assert(g.box_w > 0 && g.box_h > 0);
+    }
+}
+
+/* Menu, settings, home, status and pairing labels keep their existing primary
+ * font for Latin text and wrap it with the 16 px Noto script fallback for
+ * CJK or Thai text, with the primary's metrics and existing row geometry. */
+static void test_labels(void)
+{
+    muse_board_t board = *sim_board_get();
+    init_ui(&board);
+    assert(s_home && s_settings);
+    float t = 1.0f;
+
+    /* The state label: CJK presence text uses the wrapped Montserrat 20; back
+     * to Latin returns Montserrat 20 itself. */
+    muse_state_set_presence(MUSE_PRESENCE_APPROVAL, "需要批准");
+    update_status(MUSE_MODE_IDLE, t += 0.1f);
+    lv_obj_update_layout(lv_screen_active());
+    const lv_font_t *state_font = lv_obj_get_style_text_font(s_state_lbl, 0);
+    assert(state_font != &lv_font_montserrat_20);
+    assert(state_font->line_height == lv_font_get_line_height(&lv_font_montserrat_20));
+    assert(state_font->base_line == (&lv_font_montserrat_20)->base_line);
+    assert(resolved_for(state_font, 0x9700) ==
+           (uintptr_t)lambda_fonts_script_font(LAMBDA_FONTS_SCRIPT_TC, 16));
+    check_wrapped_glyphs(state_font, "需要批准");
+    assert(lv_obj_get_height(s_state_lbl) >= lv_font_get_line_height(state_font));
+    muse_state_set_presence(MUSE_PRESENCE_IDLE, "online");
+    update_status(MUSE_MODE_IDLE, t += 0.1f);
+    lv_obj_update_layout(lv_screen_active());
+    assert(lv_obj_get_style_text_font(s_state_lbl, 0) == &lv_font_montserrat_20);
+
+    /* The home's state line in CJK wraps its type font. The reply caption
+     * label also holds this text (hidden on the home) in the Noto resolver,
+     * so find the wrapped type-font label. */
+    muse_state_set_caption("颱風警告");
+    update_status(MUSE_MODE_IDLE, t += 0.1f);
+    update_chrome(t);
+    lv_obj_update_layout(lv_screen_active());
+    const lv_font_t *date_font = muse_type(s_w < s_h ? s_w : s_h)->date;
+    lv_obj_t *home_line = NULL;
+    lv_obj_t *stack[128];
+    int ns = 0;
+    stack[ns++] = lv_screen_active();
+    while (ns > 0 && !home_line) {
+        lv_obj_t *o = stack[--ns];
+        if (lv_obj_check_type(o, &lv_label_class) && !strcmp(lv_label_get_text(o), "颱風警告")) {
+            const lv_font_t *f = lv_obj_get_style_text_font(o, 0);
+            if (f != lambda_fonts_resolve("颱風警告", 16)) {
+                assert(f != date_font);
+                assert(f->line_height == lv_font_get_line_height(date_font));
+                assert(f->base_line == date_font->base_line);
+                assert(resolved_for(f, 0x98A8) ==
+                       (uintptr_t)lambda_fonts_script_font(LAMBDA_FONTS_SCRIPT_TC, 16));
+                check_wrapped_glyphs(f, "颱風警告");
+                assert(lv_obj_get_height(o) >= lv_font_get_line_height(f));
+                home_line = o;
+                break;
+            }
+        }
+        uint32_t n = lv_obj_get_child_count(o);
+        for (uint32_t i = 0; i < n && ns < 128; i++) {
+            stack[ns++] = lv_obj_get_child(o, (int32_t)i);
+        }
+    }
+    assert(home_line != NULL);
+
+    /* Settings: a connected network with a CJK SSID wraps the status label;
+     * a Latin row keeps its Montserrat 16. */
+    sim_services_set_wifi(MUSE_WIFI_CONNECTED, "我的網路");
+    muse_settings_ui_open("wifi");
+    muse_settings_ui_tick(true);
+    lv_obj_update_layout(lv_screen_active());
+    lv_obj_t *wifi_label = find_label(lv_screen_active(), "我的網路", false);
+    assert(wifi_label);
+    const lv_font_t *wifi_font = lv_obj_get_style_text_font(wifi_label, 0);
+    assert(wifi_font != &lv_font_montserrat_16);
+    assert(wifi_font->line_height == lv_font_get_line_height(&lv_font_montserrat_16));
+    assert(wifi_font->base_line == (&lv_font_montserrat_16)->base_line);
+    assert(resolved_for(wifi_font, 0x6211) ==
+           (uintptr_t)lambda_fonts_script_font(LAMBDA_FONTS_SCRIPT_TC, 16));
+    check_wrapped_glyphs(wifi_font, "我的網路");
+    assert(lv_obj_get_height(wifi_label) >= lv_font_get_line_height(wifi_font));
+    lv_obj_t *latin_label = find_label(lv_screen_active(), "Muse remembers up to 8 networks", false);
+    assert(latin_label);
+    assert(lv_obj_get_style_text_font(latin_label, 0) == &lv_font_montserrat_16);
+
+    /* Latest Reply's own Latin title stays unscii-16. */
+    lv_obj_t *latest_title = find_label(lv_screen_active(), "LATEST REPLY", true);
+    assert(latest_title);
+    assert(lv_obj_get_style_text_font(latest_title, 0) == &lv_font_unscii_16);
+
+    lv_deinit();
+    printf("labels: unchanged Latin primary fonts and CJK fallback wrapping/fit OK\n");
+}
+
 static void test_subs(void)
 {
     muse_board_t board = *sim_board_get();
@@ -649,6 +815,8 @@ int main(int argc, char **argv)
         test_long();
     } else if (!strcmp(argv[1], "latest")) {
         test_latest();
+    } else if (!strcmp(argv[1], "labels")) {
+        test_labels();
     } else if (!strcmp(argv[1], "subs")) {
         test_subs();
     } else {

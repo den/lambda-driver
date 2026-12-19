@@ -219,7 +219,12 @@ static lv_obj_t *label(lv_obj_t *parent, const lv_font_t *font, uint32_t color, 
 {
     text = muse_lang_menu(text);
     lv_obj_t *l = lv_label_create(parent);
-    lv_obj_set_style_text_font(l, font == s_fine ? muse_lang_label_font(text, font) : font, 0);
+#if CONFIG_LAMBDA_FONTS_ENABLE
+    const lv_font_t *shown = muse_lang_label_font(text, font);
+#else
+    const lv_font_t *shown = font == s_fine ? muse_lang_label_font(text, font) : font;
+#endif
+    lv_obj_set_style_text_font(l, shown, 0);
     muse_theme_set_style_text_color(l, lv_color_hex(color), 0);
     lv_label_set_text(l, text);
     return l;
@@ -231,6 +236,15 @@ static void set_text(lv_obj_t *l, const char *text)
 {
     text = muse_lang_menu(text);
     if (strcmp(lv_label_get_text(l), text) != 0) {
+#if CONFIG_LAMBDA_FONTS_ENABLE
+        const lv_font_t *font = muse_lang_label_font(text, lv_obj_get_style_text_font(l, 0));
+        lv_obj_set_style_text_font(l, font, 0);
+        if (l == s_title) {
+            /* unscii's spaced capitals; the caption font's wider letters or
+             * Noto's CJK fallback close up to fit */
+            lv_obj_set_style_text_letter_space(l, font == s_fine ? 1 : 0, 0);
+        }
+#else
         if (l == s_title || l == s_page) {
             const lv_font_t *font = muse_lang_label_font(text, s_fine);
             lv_obj_set_style_text_font(l, font, 0);
@@ -239,6 +253,7 @@ static void set_text(lv_obj_t *l, const char *text)
                 lv_obj_set_style_text_letter_space(l, font == s_fine ? 1 : 0, 0);
             }
         }
+#endif
         lv_label_set_text(l, text);
     }
 }
