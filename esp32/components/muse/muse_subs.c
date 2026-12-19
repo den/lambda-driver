@@ -36,6 +36,10 @@
 #include "muse_passcode.h"
 #include "muse_subs_core.h"
 
+#if CONFIG_LAMBDA_FONTS_ENABLE
+#include "lambda_fonts.h"
+#endif
+
 #if CONFIG_MUSE_CJK_FONT_NOTO
 LV_FONT_DECLARE(muse_font_cjk_noto_16)
 #define CJK_FONT muse_font_cjk_noto_16
@@ -119,6 +123,46 @@ static uint32_t next_cp(const char *s, int n, int *i)
     *i += k;
     return cp;
 }
+
+#if CONFIG_LAMBDA_FONTS_ENABLE
+#define SUBS_LAMBDA_PX 20
+
+/* The band's resolved Noto chain for the revealed text: Latin primary with
+ * the script fallback chosen from the words (kana -> JP, Thai -> TH,
+ * otherwise TC; each chain keeps the other script fonts after it). */
+static const lv_font_t *lambda_subs_font(const muse_subs_t *m)
+{
+    lambda_fonts_init();
+    lambda_fonts_scripts_t found = {0};
+    char word[256];
+    for (int i = 0; i < m->revealed; i++) {
+        int n = m->words[i].len;
+        if (n >= (int)sizeof(word)) {
+            n = (int)sizeof(word) - 1;
+        }
+        memcpy(word, m->pool + m->words[i].pos, (size_t)n);
+        word[n] = 0;
+        lambda_fonts_scripts_t sc = lambda_fonts_scan(word);
+        found.han |= sc.han;
+        found.kana |= sc.kana;
+        found.thai |= sc.thai;
+        found.cjk |= sc.cjk;
+        if (found.kana) {
+            break;
+        }
+    }
+    if (found.kana) {
+        return lambda_fonts_resolve("\xE3\x81\x82", SUBS_LAMBDA_PX);
+    }
+    if (found.thai) {
+        return lambda_fonts_resolve("\xE0\xB8\xB2", SUBS_LAMBDA_PX);
+    }
+    if (found.cjk) {
+        return lambda_fonts_resolve("\xE4\xB8\xAD", SUBS_LAMBDA_PX);
+    }
+    return lambda_fonts_resolve("", SUBS_LAMBDA_PX);
+}
+#endif
 
 /* A code point the font lacks, as one it has: typographic punctuation to ASCII. */
 static uint32_t fallback_cp(uint32_t cp)
@@ -224,6 +268,11 @@ static void geometry(const muse_board_t *b)
     int w = b->width, h = b->height;
     int s = w < h ? w : h;
     int ring = muse_mic_ring_width(w, h);
+#if CONFIG_LAMBDA_FONTS_ENABLE
+    (void)s;
+    lambda_fonts_init();
+    s_font = lambda_fonts_resolve("", SUBS_LAMBDA_PX);
+#else
 #if CONFIG_LV_FONT_MONTSERRAT_28
     s_font = s >= 360 ? &lv_font_montserrat_28 : NULL;
 #endif
@@ -243,6 +292,7 @@ static void geometry(const muse_board_t *b)
         cjk.fallback = &CJK_FONT;
         s_font = &cjk;
     }
+#endif
 #endif
     s_line_h = s_font->line_height;
     muse_subs_band_t band;
@@ -329,6 +379,9 @@ static void render_locked(void)
         s_front = back;
         return;
     }
+#if CONFIG_LAMBDA_FONTS_ENABLE
+    s_font = lambda_subs_font(&s_m);
+#endif
     char lines[LINES][MUSE_SUBS_LINE_MAX];
     int first = 0;
     int n = muse_subs_layout_from(&s_m, measure, NULL, s_bw - 2 * PAD_X, lines, LINES, &first);
@@ -392,6 +445,9 @@ static bool setup_geometry(void)
     if (s_geom) {
         return true;
     }
+#if CONFIG_LAMBDA_FONTS_ENABLE
+    lambda_fonts_init();
+#endif
     const muse_board_t *b = muse_board ? muse_board : muse_board_get();
     if (!b || b->width < 200 || b->height < 200) {
         return false;
@@ -403,7 +459,7 @@ static bool setup_geometry(void)
 #if CONFIG_MUSE_VIDEO
                  | (1u << 2) /* frame timing */
 #endif
-#if !CONFIG_MUSE_CJK_FONT
+#if !CONFIG_MUSE_CJK_FONT && !CONFIG_LAMBDA_FONTS_ENABLE
                  | (1u << 5) /* latin1_only: without the CJK font the band draws no CJK */
 #endif
         ,
@@ -453,6 +509,9 @@ static int tall_lines(bool clock)
 
 void muse_subs_ui_init(void)
 {
+#if CONFIG_LAMBDA_FONTS_ENABLE
+    lambda_fonts_init();
+#endif
     if (s_ready || !setup_geometry()) {
         return;
     }
@@ -708,6 +767,9 @@ static void tall_tick(int f)
     if (!s_tall_placed || clock != s_tall_clock) {
         place_tall(clock);
     }
+#if CONFIG_LAMBDA_FONTS_ENABLE
+    s_font = lambda_subs_font(&s_m);
+#endif
     /* The lines as one text only while they're laid out (LVGL copies it):
      * no buffer kept, and this one fits every line the pool's words make. */
     size_t cap = (size_t)s_m.pool_len + (size_t)s_m.nwords + (size_t)s_tall.lines + 1;
@@ -724,6 +786,9 @@ static void tall_tick(int f)
                                     NULL);
     muse_subs_keep_from(&s_m, first);
     s_tall_gen = s_m.gen;
+#if CONFIG_LAMBDA_FONTS_ENABLE
+    const lv_font_t *font = s_font;
+#endif
     xSemaphoreGive(s_lock);
     if (n > s_tall_n) {
         s_tall_n = n;   /* grows as lines come, never shrinks mid-reply */
@@ -738,6 +803,9 @@ static void tall_tick(int f)
     muse_subs_tall_rect(&s_tall, s_tall_n, &r);
     lv_obj_set_pos(s_obj, r.x, r.y);
     lv_obj_set_size(s_obj, r.w, r.h);
+#if CONFIG_LAMBDA_FONTS_ENABLE
+    lv_obj_set_style_text_font(s_tall_lbl, font, 0);
+#endif
     lv_label_set_text(s_tall_lbl, txt);   /* (copied) */
     free(txt);
     /* Newest at the bottom: fewer lines than the band holds (a rewrite) sit low. */

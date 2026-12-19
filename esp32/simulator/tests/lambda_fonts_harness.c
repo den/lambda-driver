@@ -21,6 +21,8 @@
  *   lambda_fonts_harness compact   - compact band and full-screen replies
  *   lambda_fonts_harness long      - tall compact long layout
  *   lambda_fonts_harness latest    - Latest Reply page and unchanged UI fonts
+ *   lambda_fonts_harness subs      - Live call subtitle band, wrapping and
+ *                                    manual glyph compositor
  */
 
 #undef NDEBUG
@@ -36,6 +38,8 @@
 #include "../../components/muse/muse_ui.c"
 #include "../../components/muse/muse_latest_reply.c"
 #include "../../components/muse/muse_chat_priv.h"
+#include "../../components/muse/muse_subs.h"
+#include "../../components/muse/muse_subs_core.h"
 #include "muse_review.h"
 #include "muse_type.h"
 
@@ -647,6 +651,157 @@ static void test_labels(void)
     printf("labels: unchanged Latin primary fonts and CJK fallback wrapping/fit OK\n");
 }
 
+static void test_subs(void)
+{
+    muse_board_t board = *sim_board_get();
+    init_ui(&board);
+    assert(muse_subs_ready());
+    const mg_subs_caps_t *caps = muse_subs_caps();
+    assert(caps);
+    assert(!(caps->flags & 0x20));   /* CJK/Thai capable with Lambda fonts */
+    assert(caps->flags & 0x08);      /* ms timing */
+    assert(caps->lines == MUSE_SUBS_VIDEO_LINES);
+    assert(caps->chars_per_line > 0);
+
+    static const char *const SAMPLES[] = { SAMPLE_TC, SAMPLE_JP, SAMPLE_TH, SAMPLE_LATIN };
+    static const char *const PREFIXES[] = { "\xE4\xBD\xA0\xE5\xA5\xBD", "\xE3\x81\x93\xE3\x82\x93\xE3\x81\xAB\xE3\x81\xA1\xE3\x81\xAF",
+                                            "\xE0\xB8\xAA\xE0\xB8\xA7\xE0\xB8\xB1\xE0\xB8\xAA\xE0\xB8\x94\xE0\xB8\xB5", "Hello" };
+    for (size_t k = 0; k < sizeof(SAMPLES) / sizeof(SAMPLES[0]); k++) {
+        muse_subs_bench(SAMPLES[k], 0);
+        muse_subs_tick();
+        lv_obj_update_layout(lv_layer_sys());
+        const lv_font_t *want_font = lambda_fonts_resolve(SAMPLES[k], 20);
+        assert(want_font->line_height == lambda_fonts_line_height(20));
+        assert(want_font->base_line == lambda_fonts_base_line(20));
+        assert(want_font->line_height == 38 && want_font->base_line == 11);
+
+        lv_obj_t *label = NULL;
+        lv_obj_t *stack[64];
+        uint32_t nstack = 0;
+        for (uint32_t i = 0; i < lv_obj_get_child_count(lv_layer_sys()) && nstack < 64; i++) {
+            stack[nstack++] = lv_obj_get_child(lv_layer_sys(), (int32_t)i);
+        }
+        while (nstack) {
+            lv_obj_t *o = stack[--nstack];
+            if (lv_obj_check_type(o, &lv_label_class)) {
+                const char *txt = lv_label_get_text(o);
+                if (strstr(txt, PREFIXES[k])) {
+                    label = o;
+                    break;
+                }
+            }
+            for (uint32_t i = 0; i < lv_obj_get_child_count(o) && nstack < 64; i++) {
+                stack[nstack++] = lv_obj_get_child(o, (int32_t)i);
+            }
+        }
+        assert(label);
+        const lv_font_t *font = lv_obj_get_style_text_font(label, 0);
+        assert(font == want_font);
+        assert(font->line_height == lambda_fonts_line_height(20));
+        assert(font->base_line == lambda_fonts_base_line(20));
+        lv_obj_t *band = lv_obj_get_parent(label);
+        int content_w = lv_obj_get_width(band) - 2 * MUSE_SUBS_PAD_X;
+        assert(content_w > 0);
+        const char *text = lv_label_get_text(label);
+        int lines = 1;
+        for (const char *p = text;; p++) {
+            const char *eol = strchr(p, '\n');
+            int n = eol ? (int)(eol - p) : (int)strlen(p);
+            char line[MUSE_SUBS_LINE_MAX];
+            assert(n < (int)sizeof(line));
+            memcpy(line, p, (size_t)n);
+            line[n] = 0;
+            lv_point_t sz;
+            lv_text_get_size(&sz, line, font, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+            assert(sz.x <= content_w);
+            assert(sz.y <= font->line_height);
+            if (eol) {
+                lines++;
+                p = eol;
+            } else {
+                break;
+            }
+        }
+        assert(lines * font->line_height + 2 * MUSE_SUBS_PAD_Y <= lv_obj_get_height(band));
+        const char *p = text;
+        while (*p) {
+            uint32_t cp = decode_cp(&p);
+            if (cp < 0x20 || cp == '\n' || cp == '\r') {
+                continue;
+            }
+            const char *np = p;
+            uint32_t next = *np ? decode_cp(&np) : 0;
+            lv_font_glyph_dsc_t g;
+            assert(lv_font_get_glyph_dsc(font, &g, cp, next));
+            assert(!g.is_placeholder);
+            assert(g.resolved_font);
+            assert(g.resolved_font->line_height == font->line_height);
+            assert(g.resolved_font->base_line == font->base_line);
+        }
+    }
+
+    /* The manual glyph compositor over video resolves each script's real
+     * glyph through the Lambda fallback chain (including TC -> JP for 万)
+     * and draws it centered on the normalized 20 px line metrics. */
+    static const char *const GLYPHS[] = { "\xE4\xB8\xAD", "\xE3\x81\x82", "\xE0\xB8\x81", "A", "\xE4\xB8\x87" };
+    for (size_t k = 0; k < sizeof(GLYPHS) / sizeof(GLYPHS[0]); k++) {
+        muse_subs_bench(GLYPHS[k], 0);
+        muse_subs_frame_shown(1);
+        muse_board_win_t r;
+        uint32_t gen = 0;
+        assert(muse_subs_overlay_rect(&r, &gen));
+        assert(r.w > 0 && r.h == 2 * lambda_fonts_line_height(20) + 2 * MUSE_SUBS_PAD_Y);
+        int stride = board.width * 2;
+        uint8_t *buf = calloc(1, (size_t)stride * (size_t)board.height);
+        assert(buf);
+        muse_subs_overlay(buf, stride, 0, 0, board.width, board.height);
+
+        const lv_font_t *font = lambda_fonts_resolve(GLYPHS[k], 20);
+        const char *p = GLYPHS[k];
+        uint32_t cp = decode_cp(&p);
+        assert(*p == 0);
+        lv_font_glyph_dsc_t g;
+        assert(lv_font_get_glyph_dsc(font, &g, cp, 0) && !g.is_placeholder);
+        int adv_w = g.adv_w;
+        int box_w = g.box_w, box_h = g.box_h, ofs_x = g.ofs_x, ofs_y = g.ofs_y;
+        g.req_raw_bitmap = 1;
+        const uint8_t *bm = g.resolved_font->get_glyph_bitmap(&g, NULL);
+        assert(bm);
+        int bpp = g.format == LV_FONT_GLYPH_FORMAT_A1 ? 1 : g.format == LV_FONT_GLYPH_FORMAT_A2 ? 2
+                  : g.format == LV_FONT_GLYPH_FORMAT_A4 ? 4 : g.format == LV_FONT_GLYPH_FORMAT_A8 ? 8 : 0;
+        assert(bpp > 0 && box_w > 0 && box_h > 0);
+        int stride_bits = g.stride ? g.stride * 8 : box_w * bpp;
+        int maxv = (1 << bpp) - 1;
+        int line_h = lambda_fonts_line_height(20), base = lambda_fonts_base_line(20);
+        int line_y = MUSE_SUBS_PAD_Y + (MUSE_SUBS_VIDEO_LINES - 1) * line_h;
+        int gx = r.x + (r.w - adv_w) / 2 + ofs_x;
+        int gy = r.y + line_y + (line_h - base) - box_h - ofs_y;
+        int seen = 0;
+        for (int ly = 0; ly < r.h; ly++) {
+            for (int lx = 0; lx < r.w; lx++) {
+                uint8_t alpha = 0;
+                int c = r.x + lx - gx, row = r.y + ly - gy;
+                if (c >= 0 && c < box_w && row >= 0 && row < box_h) {
+                    int bit = row * stride_bits + c * bpp;
+                    int v = (bm[bit >> 3] >> (8 - bpp - (bit & 7))) & maxv;
+                    alpha = (uint8_t)(v * 255 / maxv);
+                }
+                uint16_t want = muse_subs_blend565(0, 0, alpha);
+                size_t at = (size_t)(r.y + ly) * (size_t)stride + (size_t)(r.x + lx) * 2;
+                assert(buf[at] == (uint8_t)(want >> 8));
+                assert(buf[at + 1] == (uint8_t)want);
+                if (alpha) {
+                    seen++;
+                }
+            }
+        }
+        assert(seen > 0);
+        free(buf);
+    }
+    lv_deinit();
+    printf("subs: 20 px Lambda chain, wrapping fit, capabilities and compositor glyphs OK\n");
+}
+
 int main(int argc, char **argv)
 {
     assert(argc == 2);
@@ -662,6 +817,8 @@ int main(int argc, char **argv)
         test_latest();
     } else if (!strcmp(argv[1], "labels")) {
         test_labels();
+    } else if (!strcmp(argv[1], "subs")) {
+        test_subs();
     } else {
         fprintf(stderr, "unknown mode: %s\n", argv[1]);
         return 2;

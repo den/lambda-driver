@@ -81,9 +81,12 @@ height and baseline so rows and layouts still fit.
 The resolver is compiled only when `CONFIG_LAMBDA_FONTS_ENABLE` is on. With
 the option off, the component registers no sources and the existing Unifont
 and Montserrat reply/caption paths run unchanged. The simulator test target
-`muse_lambda_fonts_test` (`muse_lambda_fonts_{resolver,ui,compact,long,latest,labels}`
+`muse_lambda_fonts_test` (`muse_lambda_fonts_{resolver,ui,compact,long,latest,labels,subs}`
 in CTest) checks classification, glyph availability, shared metrics, size
-mapping, paging/layout fit, label fallback and Latest Reply with real LVGL.
+mapping, paging/layout fit, label fallback, Latest Reply and the live-call
+subtitle band with real LVGL. The subtitle band uses the 20 px resolved chain
+and normalized metrics, and its manual glyph compositor resolves glyphs
+through the fallback chain.
 
 ## Coverage
 
