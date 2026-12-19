@@ -443,11 +443,17 @@ static bool degree_only(const char *text)
 static lv_obj_t *label(lv_obj_t *parent, const lv_font_t *font, uint32_t color, const char *text)
 {
     char shown[SHOWN_MAX];
-    lv_obj_t *l = lv_label_create(parent);
-    lv_obj_set_style_text_font(l, lang_font(font), 0);
-    muse_theme_set_style_text_color(l, lv_color_hex(color), 0);
     text = T(text);
-    lv_label_set_text(l, muse_lang_showable(text) || degree_only(text) ? text : muse_text_showable(text, shown, sizeof(shown)));
+    const char *visible = muse_lang_showable(text) || degree_only(text) ? text
+                                                                       : muse_text_showable(text, shown, sizeof(shown));
+    lv_obj_t *l = lv_label_create(parent);
+    const lv_font_t *shown_font = lang_font(font);
+#if CONFIG_LAMBDA_FONTS_ENABLE
+    shown_font = muse_lang_label_font(visible, shown_font);
+#endif
+    lv_obj_set_style_text_font(l, shown_font, 0);
+    muse_theme_set_style_text_color(l, lv_color_hex(color), 0);
+    lv_label_set_text(l, visible);
     return l;
 }
 
@@ -459,6 +465,9 @@ static void set_text(lv_obj_t *l, const char *text)
         text = muse_text_showable(text, shown, sizeof(shown));
     }
     if (strcmp(lv_label_get_text(l), text) != 0) {
+#if CONFIG_LAMBDA_FONTS_ENABLE
+        lv_obj_set_style_text_font(l, muse_lang_label_font(text, lv_obj_get_style_text_font(l, 0)), 0);
+#endif
         lv_label_set_text(l, text);
     }
 }
@@ -1578,6 +1587,9 @@ static bool rebuild_scan_list(void)
         } else {
             snprintf(buf, sizeof(buf), "%s%d dBm", T(saved ? "saved  " : (s_aps[i].secure ? "" : "open  ")), s_aps[i].rssi);
         }
+#if CONFIG_LAMBDA_FONTS_ENABLE
+        lv_obj_set_style_text_font(v, muse_lang_label_font(buf, lv_obj_get_style_text_font(v, 0)), 0);
+#endif
         lv_label_set_text(v, buf);
     }
     if (gen && !n) {

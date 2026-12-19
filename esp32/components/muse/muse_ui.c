@@ -1387,6 +1387,16 @@ static lv_obj_t *make_label(lv_obj_t *parent, const lv_font_t *font, uint32_t co
     return l;
 }
 
+/* Sets a label's text, wrapping its existing primary font with the Lambda
+ * Noto 16 px script fallback when the text has CJK or Thai. */
+static void set_label_text(lv_obj_t *l, const char *text)
+{
+#if CONFIG_LAMBDA_FONTS_ENABLE
+    lv_obj_set_style_text_font(l, muse_lang_label_font(text, lv_obj_get_style_text_font(l, 0)), 0);
+#endif
+    lv_label_set_text(l, text);
+}
+
 static void show_speaker(bool on)
 {
     /* Off is the one that stands out, like a lit flashlight button. */
@@ -3092,8 +3102,8 @@ static void notify_sync(void)
     if (s_notify_pending_show) {
         s_notify_pending_show = false;
         s_notify_active = true;
-        if (s_notify_title) lv_label_set_text(s_notify_title, s_notify_title_buf);
-        if (s_notify_msg) lv_label_set_text(s_notify_msg, s_notify_msg_buf);
+        if (s_notify_title) set_label_text(s_notify_title, s_notify_title_buf);
+        if (s_notify_msg) set_label_text(s_notify_msg, s_notify_msg_buf);
         /* Never raised: made before the pairing card, the cover and the
          * passcode screens on the top layer, it stays under them. */
         lv_obj_remove_flag(s_notify_card, LV_OBJ_FLAG_HIDDEN);
@@ -3571,7 +3581,7 @@ static void build_overlays(void)
     lv_obj_remove_flag(s_pair, LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_add_flag(s_pair, LV_OBJ_FLAG_HIDDEN);
     s_pair_title = make_label(s_pair, muse_lang_montserrat(font_pick(&lv_font_montserrat_20, FONT_COMPACT)), COLOR_LIT);
-    lv_label_set_text(s_pair_title, muse_lang_menu("Pairing code"));
+    set_label_text(s_pair_title, muse_lang_menu("Pairing code"));
     s_pair_code = make_label(s_pair, muse_lang_montserrat(font_pick(&lv_font_montserrat_28, &lv_font_montserrat_20)),
                              COLOR_ACCENT);
     lv_obj_set_style_text_letter_space(s_pair_code, s_small ? 2 : 6, 0);
@@ -3584,7 +3594,7 @@ static void build_overlays(void)
     lv_obj_add_event_cb(s_pair_code, on_pair_ok, LV_EVENT_PRESS_LOST, NULL);
     s_pair_hint = make_label(s_pair, font_pick(&lv_font_montserrat_14, FONT_COMPACT), COLOR_DIM);
     lv_obj_set_style_text_font(s_pair_hint, muse_lang_montserrat(lv_obj_get_style_text_font(s_pair_hint, 0)), 0);   /* and the UI language's letters */
-    lv_label_set_text(s_pair_hint, muse_lang_menu(s_small ? "Enter on phone" : "Enter it on your phone"));
+    set_label_text(s_pair_hint, muse_lang_menu(s_small ? "Enter on phone" : "Enter it on your phone"));
     /* Wraps: "bottom right button" is wider than the AIPI's card. */
     lv_obj_set_width(s_pair_hint, lv_pct(100));
     lv_label_set_long_mode(s_pair_hint, LV_LABEL_LONG_MODE_WRAP);
@@ -3921,7 +3931,7 @@ static void update_chrome(float now)
         }
     }
     if (strcmp(shown, lv_label_get_text(s_name_lbl)) != 0) {
-        lv_label_set_text(s_name_lbl, shown);
+        set_label_text(s_name_lbl, shown);
     }
 
     /* The same card asks for the talk button when the Muse app pairs. */
@@ -4003,9 +4013,9 @@ static void update_chrome(float now)
         }
         if (strcmp(code, lv_label_get_text(s_pair_code)) != 0 || strcmp(title, lv_label_get_text(s_pair_title)) != 0 ||
             strcmp(hint, lv_label_get_text(s_pair_hint)) != 0 || lv_obj_has_flag(s_pair, LV_OBJ_FLAG_HIDDEN)) {
-            lv_label_set_text(s_pair_code, code);
-            lv_label_set_text(s_pair_title, title);
-            lv_label_set_text(s_pair_hint, hint);
+            set_label_text(s_pair_code, code);
+            set_label_text(s_pair_title, title);
+            set_label_text(s_pair_hint, hint);
             if (upd == 2) {
                 /* "Installing": drawn now (the restart is waiting on it). */
                 lv_obj_remove_flag(s_pair, LV_OBJ_FLAG_HIDDEN);
@@ -4021,9 +4031,9 @@ static void update_chrome(float now)
          * download mode (the physical recovery tier, kept as it is). */
         const char *hint = s_small ? "Power on" : "4 s starts update mode";
         if (strcmp("Let go", lv_label_get_text(s_pair_code)) != 0 || strcmp(hint, lv_label_get_text(s_pair_hint)) != 0) {
-            lv_label_set_text(s_pair_code, "Let go");
-            lv_label_set_text(s_pair_title, "Power");
-            lv_label_set_text(s_pair_hint, hint);
+            set_label_text(s_pair_code, "Let go");
+            set_label_text(s_pair_title, "Power");
+            set_label_text(s_pair_hint, hint);
         }
     } else if (b.passkey || confirm) {
         char code[24], hint[40];
@@ -4059,9 +4069,9 @@ static void update_chrome(float now)
         const char *title = confirm ? (s_small ? "Muse app" : "Pair with Muse") : "Pairing code";
         const char *shown = muse_lang_menu(code), *shown_hint = muse_lang_menu(hint);
         if (strcmp(shown, lv_label_get_text(s_pair_code)) != 0 || strcmp(shown_hint, lv_label_get_text(s_pair_hint)) != 0) {
-            lv_label_set_text(s_pair_code, shown);
-            lv_label_set_text(s_pair_title, muse_lang_menu(title));
-            lv_label_set_text(s_pair_hint, shown_hint);
+            set_label_text(s_pair_code, shown);
+            set_label_text(s_pair_title, muse_lang_menu(title));
+            set_label_text(s_pair_hint, shown_hint);
         }
     }
     if (upd ? !ask : (let_go || (!b.passkey && !confirm))) {
@@ -4253,7 +4263,7 @@ static void update_status(muse_mode_t mode, float now)
          * call is ending (an empty hint). */
         s_call_hint_on = hint && hint[0] && !(s_tv && lv_tileview_get_tile_active(s_tv) == s_settings);
         if (s_call_hint_on && strcmp(lv_label_get_text(s_talk_hint_lbl), hint)) {
-            lv_label_set_text(s_talk_hint_lbl, hint);
+            set_label_text(s_talk_hint_lbl, hint);
             s_call_hint_fits[0] = false;   /* placed again for its new lines (show_call_hints) */
         }
         show_call_hints();

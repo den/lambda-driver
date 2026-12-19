@@ -25,6 +25,9 @@
 #if !CONFIG_MUSE_UI_FREEINK
 #include "lvgl.h"
 #endif
+#if !CONFIG_MUSE_UI_FREEINK && CONFIG_LAMBDA_FONTS_ENABLE
+#include "lambda_fonts.h"
+#endif
 
 /*
  * A translation is looked up by its English text, so a caption the code
@@ -635,8 +638,100 @@ LV_FONT_DECLARE(muse_font_cjk_16)
 #define LABEL_CJK_FONT muse_font_cjk_16
 #endif
 
+#if CONFIG_LAMBDA_FONTS_ENABLE
+/* Existing UI primaries (Montserrat, unscii, type-set fonts) keep drawing
+ * Latin text; a copy gets the 16 px Noto script chain for labels with Han,
+ * kana or Thai. The copy keeps the primary's metrics so row layouts fit,
+ * and an existing fallback (a UI language's accented letters) stays after
+ * the Noto chain. */
+#define LABEL_CHAIN_NODES 4
+#define LABEL_CHAIN_COPIES 12
+#define LABEL_FONT_COPIES 32
+
+typedef struct {
+    lv_font_t nodes[LABEL_CHAIN_NODES];
+    const lv_font_t *root;
+    const lv_font_t *tail;
+} label_chain_copy_t;
+
+typedef struct {
+    lv_font_t font;
+    const lv_font_t *base;
+    const lv_font_t *chain;
+    const lv_font_t *tail;
+} label_font_copy_t;
+
+static label_chain_copy_t s_label_chains[LABEL_CHAIN_COPIES];
+static int s_label_chain_count;
+static label_font_copy_t s_label_fonts[LABEL_FONT_COPIES];
+static int s_label_font_count;
+
+/* A private copy of the Noto script chain ending at `tail` (the primary's
+ * existing fallback), so a label's primary fallback is not lost. */
+static const lv_font_t *label_chain_with_tail(const lv_font_t *root, const lv_font_t *tail)
+{
+    for (int i = 0; i < s_label_chain_count; i++) {
+        if (s_label_chains[i].root == root && s_label_chains[i].tail == tail) {
+            return &s_label_chains[i].nodes[0];
+        }
+    }
+    if (s_label_chain_count >= LABEL_CHAIN_COPIES) {
+        return root;
+    }
+    label_chain_copy_t *copy = &s_label_chains[s_label_chain_count++];
+    copy->root = root;
+    copy->tail = tail;
+    const lv_font_t *src = root;
+    int n = 0;
+    while (src && n < LABEL_CHAIN_NODES) {
+        copy->nodes[n] = *src;
+        src = src->fallback;
+        n++;
+    }
+    for (int i = 0; i < n; i++) {
+        copy->nodes[i].fallback = i + 1 < n ? &copy->nodes[i + 1] : tail;
+    }
+    return &copy->nodes[0];
+}
+
+static const lv_font_t *label_font_with_fallback(const char *text, const lv_font_t *plain)
+{
+    const lv_font_t *base = plain;
+    for (int i = 0; i < s_label_font_count; i++) {
+        if (plain == &s_label_fonts[i].font) {
+            base = s_label_fonts[i].base;
+            break;
+        }
+    }
+    const lv_font_t *chain = lambda_fonts_script_chain(text, 16);
+    if (!chain) {
+        return base;
+    }
+    const lv_font_t *tail = base->fallback;
+    for (int i = 0; i < s_label_font_count; i++) {
+        label_font_copy_t *copy = &s_label_fonts[i];
+        if (copy->base == base && copy->chain == chain && copy->tail == tail) {
+            return &copy->font;
+        }
+    }
+    if (s_label_font_count >= LABEL_FONT_COPIES) {
+        return base;
+    }
+    label_font_copy_t *copy = &s_label_fonts[s_label_font_count++];
+    copy->base = base;
+    copy->chain = chain;
+    copy->tail = tail;
+    copy->font = *base;
+    copy->font.fallback = tail ? label_chain_with_tail(chain, tail) : chain;
+    return &copy->font;
+}
+#endif
+
 const lv_font_t *muse_lang_label_font(const char *text, const lv_font_t *plain)
 {
+#if CONFIG_LAMBDA_FONTS_ENABLE
+    return label_font_with_fallback(text, plain);
+#else
 #if CONFIG_MUSE_CJK_FONT
     if (muse_text_has_cjk(text)) {
         /* The CJK font has no ASCII: a copy that falls back to unscii-16,
@@ -661,6 +756,7 @@ const lv_font_t *muse_lang_label_font(const char *text, const lv_font_t *plain)
 #endif
     (void)text;
     return plain;
+#endif
 }
 #endif
 

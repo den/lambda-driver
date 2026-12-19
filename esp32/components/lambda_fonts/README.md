@@ -71,12 +71,19 @@ replies and captions:
   `lambda_fonts_line_height(px)` and `lambda_fonts_base_line(px)` report the
   shared metrics.
 
+Label-style surfaces (menu, settings, home, status, pairing and Latest Reply)
+keep their existing Montserrat, unscii or panel primary font for Latin text.
+When a label contains Han, kana or Thai, `muse_lang_label_font` in
+`components/muse/muse_lang.c` wraps that primary with the 16 px
+`lambda_fonts_script_chain` selected by the text, keeping the primary's line
+height and baseline so rows and layouts still fit.
+
 The resolver is compiled only when `CONFIG_LAMBDA_FONTS_ENABLE` is on. With
 the option off, the component registers no sources and the existing Unifont
 and Montserrat reply/caption paths run unchanged. The simulator test target
-`muse_lambda_fonts_test` (`muse_lambda_fonts_{resolver,ui,compact,long,latest}`
+`muse_lambda_fonts_test` (`muse_lambda_fonts_{resolver,ui,compact,long,latest,labels}`
 in CTest) checks classification, glyph availability, shared metrics, size
-mapping, paging/layout fit and Latest Reply with real LVGL.
+mapping, paging/layout fit, label fallback and Latest Reply with real LVGL.
 
 ## Coverage
 

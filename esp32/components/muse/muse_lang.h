@@ -55,8 +55,11 @@ bool muse_lang_showable(const char *text);
  * on, or `font` itself. */
 const lv_font_t *muse_lang_montserrat(const lv_font_t *font);
 
-/* A label's font for its text: `plain` (unscii), or the caption font if the
- * text has accented letters (CONFIG_MUSE_LATIN_FONT). */
+/* A label's font for its text. With CONFIG_LAMBDA_FONTS_ENABLE, `plain` is
+ * kept for Latin text and wrapped with the 16 px Noto script fallback when
+ * the text has Han, kana or Thai, keeping `plain`'s metrics. Otherwise:
+ * `plain` (unscii), or the caption font if the text has accented letters
+ * (CONFIG_MUSE_LATIN_FONT). */
 const lv_font_t *muse_lang_label_font(const char *text, const lv_font_t *plain);
 #endif
 
