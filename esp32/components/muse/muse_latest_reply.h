@@ -21,7 +21,12 @@
 
 /* LVGL-task-only view of the latest locally received answer. */
 typedef const lv_font_t *(*muse_latest_reply_font_t)(const char *text);
+typedef int (*muse_latest_reply_scale_t)(void);
 void muse_latest_reply_build(lv_obj_t *tileview, muse_latest_reply_font_t font_for);
+/* As muse_latest_reply_build(), with the text's integer magnification (1, or
+ * 2 for Extra large's 16 px doubled). NULL scale_for is 1. */
+void muse_latest_reply_build_scaled(lv_obj_t *tileview, muse_latest_reply_font_t font_for,
+                                    muse_latest_reply_scale_t scale_for);
 lv_obj_t *muse_latest_reply_tile(void);
 void muse_latest_reply_set_visible(bool visible);
 void muse_latest_reply_tick(void);

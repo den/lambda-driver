@@ -478,6 +478,36 @@ if(BUILD_TESTING AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_simulator.py
         ENVIRONMENT "SDL_VIDEODRIVER=dummy;SDL_AUDIODRIVER=dummy;ASAN_OPTIONS=detect_leaks=0:halt_on_error=1" TIMEOUT 30)
     set_tests_properties(muse_caption_layout PROPERTIES
         ENVIRONMENT "SDL_VIDEODRIVER=dummy;SDL_AUDIODRIVER=dummy" TIMEOUT 30)
+    # The Lambda Noto resolver, generated fonts and production caption/reply
+    # selection with real LVGL: script choice, shared metrics, text-size
+    # mapping, paging/fit and Latest Reply.
+    set(MUSE_LAMBDA_FONTS_DIR "${MUSE_COMPONENT_DIR}/../lambda_fonts")
+    add_executable(muse_lambda_fonts_test tests/lambda_fonts_harness.c ${caption_sources}
+        "${MUSE_COMPONENT_DIR}/muse_review.c"
+        "${MUSE_COMPONENT_DIR}/muse_chat_text.c"
+        "${MUSE_LAMBDA_FONTS_DIR}/lambda_fonts.c"
+        "${MUSE_LAMBDA_FONTS_DIR}/fonts/lambda_font_latin_16.c"
+        "${MUSE_LAMBDA_FONTS_DIR}/fonts/lambda_font_latin_20.c"
+        "${MUSE_LAMBDA_FONTS_DIR}/fonts/lambda_font_tc_16.c"
+        "${MUSE_LAMBDA_FONTS_DIR}/fonts/lambda_font_tc_20.c"
+        "${MUSE_LAMBDA_FONTS_DIR}/fonts/lambda_font_jp_16.c"
+        "${MUSE_LAMBDA_FONTS_DIR}/fonts/lambda_font_jp_20.c"
+        "${MUSE_LAMBDA_FONTS_DIR}/fonts/lambda_font_thai_16.c"
+        "${MUSE_LAMBDA_FONTS_DIR}/fonts/lambda_font_thai_20.c")
+    target_include_directories(muse_lambda_fonts_test PRIVATE ${caption_includes} "${MUSE_LAMBDA_FONTS_DIR}")
+    target_link_libraries(muse_lambda_fonts_test PRIVATE ${caption_libraries})
+    target_compile_options(muse_lambda_fonts_test PRIVATE ${caption_compile_options})
+    target_compile_definitions(muse_lambda_fonts_test PRIVATE
+        CONFIG_LAMBDA_FONTS_ENABLE=1 CONFIG_MUSE_LATEST_REPLY=1 CONFIG_MUSE_SMALL_FULL_REPLY=1)
+    if(MUSE_SIM_SANITIZERS)
+        target_link_options(muse_lambda_fonts_test PRIVATE -fsanitize=address,undefined -fno-omit-frame-pointer)
+    endif()
+    foreach(mode resolver ui compact long latest)
+        add_test(NAME muse_lambda_fonts_${mode} COMMAND muse_lambda_fonts_test ${mode})
+        set_tests_properties(muse_lambda_fonts_${mode} PROPERTIES
+            ENVIRONMENT "SDL_VIDEODRIVER=dummy;SDL_AUDIODRIVER=dummy;ASAN_OPTIONS=detect_leaks=0:halt_on_error=1"
+            TIMEOUT 60)
+    endforeach()
     add_executable(muse_latest_reply_test tests/latest_reply_harness.c ${caption_sources}
         "${MUSE_COMPONENT_DIR}/muse_review.c"
         "${MUSE_COMPONENT_DIR}/muse_chat_text.c")

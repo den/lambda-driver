@@ -214,6 +214,13 @@ float muse_turn_progress(size_t played, int *message);
  */
 void muse_chat_set_caption_px(int width_px, int (*glyph_px)(uint32_t letter, uint32_t next));
 
+/* For a proportional font chosen from the text itself (the Lambda Noto set):
+ * wrap lines to width_px measuring each glyph with font_for(text), magnified by
+ * `scale` (1, or 2 for Extra large). A NULL font_for turns this off. */
+struct _lv_font_t;
+void muse_chat_set_caption_font_px(int width_px,
+                                   const struct _lv_font_t *(*font_for)(const char *text), int scale);
+
 /* Reply speech as 16 kHz mono. Waits up to wait_ms for some; returns frames read. */
 size_t muse_chat_turn_read(int16_t *pcm, size_t frames, int wait_ms);
 

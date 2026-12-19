@@ -27,6 +27,10 @@
 #include "muse_state.h"
 #include "muse_text.h"
 
+#if CONFIG_LAMBDA_FONTS_ENABLE
+#include "lvgl.h"
+#endif
+
 #define CAPTION_CHARS 32   /* what fits across the round screen */
 #define CONSOLE_LINE 400   /* one "@chat" line */
 #define CONSOLE_TEXT 240   /* escaped text per line */
@@ -99,11 +103,40 @@ void muse_chat_tail_words(const char *src, char *out, size_t cap)
 
 static int s_caption_px;
 static int (*s_glyph_px)(uint32_t letter, uint32_t next);
+static const struct _lv_font_t *(*s_font_for)(const char *text);
+static int s_font_scale = 1;
 
 void muse_chat_set_caption_px(int width_px, int (*glyph_px)(uint32_t letter, uint32_t next))
 {
     s_caption_px = glyph_px ? width_px : 0;
     s_glyph_px = glyph_px;
+    s_font_for = NULL;
+    s_font_scale = 1;
+}
+
+void muse_chat_set_caption_font_px(int width_px,
+                                   const struct _lv_font_t *(*font_for)(const char *text), int scale)
+{
+    s_caption_px = font_for ? width_px : 0;
+    s_glyph_px = NULL;
+    s_font_for = font_for;
+    s_font_scale = scale > 0 ? scale : 1;
+}
+
+static int glyph_span(const struct _lv_font_t *font, uint32_t letter, uint32_t next)
+{
+    if (s_glyph_px) {
+        return s_glyph_px(letter, next);
+    }
+#if CONFIG_LAMBDA_FONTS_ENABLE
+    if (font) {
+        return lv_font_get_glyph_width((const lv_font_t *)font, letter, next) * s_font_scale;
+    }
+#endif
+    (void)font;
+    (void)letter;
+    (void)next;
+    return 0;
 }
 
 /* The code point of the UTF-8 character s, len bytes long. */
@@ -129,17 +162,18 @@ typedef struct {
 
 /* Adds the glyphs the character at s shows as (`shown`, w of them, or the
  * character itself when w < 0) and returns the line's width with them. */
-static int add_glyphs(line_px_t *l, const char *s, size_t bytes, const char *shown, int w)
+static int add_glyphs(line_px_t *l, const char *s, size_t bytes, const char *shown, int w,
+                      const struct _lv_font_t *font)
 {
     int n = w < 0 ? 1 : w;
     for (int i = 0; i < n; i++) {
         uint32_t g = w < 0 ? code_point(s, bytes) : (unsigned char)shown[i];
         if (l->last) {
-            l->px += s_glyph_px(l->last, g);
+            l->px += glyph_span(font, l->last, g);
         }
         l->last = g;
     }
-    return l->px + (l->last ? s_glyph_px(l->last, 0) : 0);
+    return l->px + (l->last ? glyph_span(font, l->last, 0) : 0);
 }
 
 /*
@@ -149,7 +183,8 @@ static int add_glyphs(line_px_t *l, const char *s, size_t bytes, const char *sho
  * before closing punctuation. With `px`, a line also stays within px pixels
  * of the caption's font (muse_chat_set_caption_px).
  */
-static bool next_line(const char **text, int cols, int px, const char **start, size_t *len)
+static bool next_line(const char **text, int cols, int px, const char **start, size_t *len,
+                      const struct _lv_font_t *font)
 {
     const char *p = *text;
     while (*p == ' ' || *p == '\n') {
@@ -174,7 +209,7 @@ static bool next_line(const char **text, int cols, int px, const char **start, s
         muse_text_cjk_t cjk = muse_text_cjk(end);
         bool cjk_break = n && cjk != MUSE_TEXT_CJK_CLOSE && (cjk || prev);
         line_px_t wider = width;
-        bool too_wide = px && add_glyphs(&wider, end, bytes, shown, shows) > px;
+        bool too_wide = px && add_glyphs(&wider, end, bytes, shown, shows, font) > px;
         if ((n + w > cols || too_wide) && n) {
             if (cjk_break) {
                 brk = end;
@@ -227,6 +262,7 @@ static bool caption_at(const char *text, size_t at, char *out, size_t cap, uint6
     muse_state_page(text, &cols, &lines);
     lines = lines > 1 ? lines : 1;
     int px = s_caption_px;
+    const struct _lv_font_t *font = s_font_for ? s_font_for(text) : NULL;
     const char *page = text;
     for (;;) {
         const char *p = page, *start, *last = NULL;
@@ -235,7 +271,7 @@ static bool caption_at(const char *text, size_t at, char *out, size_t cap, uint6
         out[0] = '\0';
         *wrapped = 0;
         const char *line = p;
-        while (n < lines && next_line(&p, cols, px, &start, &len)) {
+        while (n < lines && next_line(&p, cols, px, &start, &len, font)) {
             if (o + 1 + len >= cap) {
                 p = line;   /* whole lines only: this one starts the next page */
                 break;
@@ -249,10 +285,10 @@ static bool caption_at(const char *text, size_t at, char *out, size_t cap, uint6
             n++;
         }
         if (!n) {
-            return next_line(&p, cols, px, &start, &len);   /* no text, or a line longer than cap */
+            return next_line(&p, cols, px, &start, &len, font);   /* no text, or a line longer than cap */
         }
         const char *next = n > 1 ? last : p;   /* the next page's first line */
-        if ((size_t)(next - text) > at || !next_line(&p, cols, px, &start, &len)) {
+        if ((size_t)(next - text) > at || !next_line(&p, cols, px, &start, &len, font)) {
             return true;   /* `at` is before it, or this is the last page */
         }
         page = next;
@@ -287,6 +323,7 @@ int muse_chat_caption_page(const char *text, int page, char *out, size_t cap)
     if (cols < 1 || lines < 1) return 0;
     if (page < 0) page = 0;
     const char *first = text, *start;
+    const struct _lv_font_t *font = s_font_for ? s_font_for(text) : NULL;
     size_t len;
     int pages = 0;
     uint64_t wrapped = 0;
@@ -297,7 +334,7 @@ int muse_chat_caption_page(const char *text, int page, char *out, size_t cap)
         bool copy = pages <= page;   /* out ends up with the page asked for, or the last */
         while (n < lines) {
             const char *q = p;
-            if (!next_line(&q, cols, s_caption_px, &start, &len)) break;
+            if (!next_line(&q, cols, s_caption_px, &start, &len, font)) break;
             if (n && o + 1 + len >= cap) break;   /* whole lines only */
             if (copy) {
                 if (!n) {
@@ -318,7 +355,7 @@ int muse_chat_caption_page(const char *text, int page, char *out, size_t cap)
         if (!n) break;
         pages++;
         const char *rest = p;
-        if (!next_line(&rest, cols, s_caption_px, &start, &len)) break;
+        if (!next_line(&rest, cols, s_caption_px, &start, &len, font)) break;
         first = n > 1 ? last : p;
     }
     muse_text_strip_markdown(out, wrapped);

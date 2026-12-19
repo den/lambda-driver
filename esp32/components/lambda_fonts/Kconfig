@@ -17,6 +17,7 @@ menu "Lambda fonts"
     config LAMBDA_FONTS_ENABLE
         bool "Use the Noto Sans font set for Latin, CJK and Thai replies"
         depends on MUSE_ENABLED
+        select LV_FONT_FMT_TXT_LARGE
         default n
         help
             Builds the Noto Sans Medium 4 bpp font subsets for Latin,
