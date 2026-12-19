@@ -130,7 +130,10 @@ if(CONFIG_MUSE_ENABLED)
         list(APPEND srcs "muse_chat_link.c")   # text replies over Link's session
     endif()
     list(APPEND srcs "muse_chat_text.c")
-    if(CONFIG_MUSE_CJK_FONT_NOTO)
+    if(CONFIG_LAMBDA_FONTS_ENABLE)
+        # The Lambda Noto set supplies Latin, CJK and Thai: the legacy Unifont
+        # and Noto Sans SC fallback fonts are not linked.
+    elseif(CONFIG_MUSE_CJK_FONT_NOTO)
         list(APPEND srcs "fonts/muse_font_cjk_noto_16.c")   # captions' CJK fallback
     elseif(CONFIG_MUSE_CJK_FONT)
         list(APPEND srcs "fonts/muse_font_cjk_16.c")

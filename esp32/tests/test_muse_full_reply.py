@@ -516,8 +516,8 @@ def function(source: str, name: str) -> str:
 
 def band(source: str) -> str:
     """build_screen's caption band on a small screen, up to its CJK setup."""
-    match = re.search(r"^ +s_caption_lbl = make_label\(.*?\n +if \(s_small\) \{\n(.*?)^#if CONFIG_MUSE_CJK_FONT\n", source,
-                      re.M | re.S)
+    match = re.search(r"^ +s_caption_lbl = make_label\(.*?\n +if \(s_small\) \{\n(.*?)^#if CONFIG_MUSE_CJK_FONT[^\n]*\n",
+                      source, re.M | re.S)
     if not match:
         raise AssertionError("muse_ui.c no longer has build_screen's caption band")
     return match.group(1)

@@ -156,6 +156,13 @@ static void test_resolver(void)
     assert(resolved_for(f_th, 0x0E2A) == (uintptr_t)lambda_fonts_script_font(LAMBDA_FONTS_SCRIPT_THAI, 16));
     assert(resolved_for(f_la, 'H') == (uintptr_t)lambda_fonts_resolve("", 16));
 
+    /* The reduced JP subset covers the Joyo kanji and the four JIS X 0208
+     * replacement forms, plus kana and CJK punctuation/fullwidth forms. */
+    const lv_font_t *f_jp_kanji = lambda_fonts_script_font(LAMBDA_FONTS_SCRIPT_JP, 16);
+    check_glyphs(f_jp_kanji, "常用漢字、鍵と鬱、叱填剥頬𠮟塡剝頰");
+    assert(resolved_for(f_jp_kanji, 0x9375) == (uintptr_t)f_jp_kanji);   /* 鍵 */
+    assert(resolved_for(f_jp_kanji, 0x9B31) == (uintptr_t)f_jp_kanji);   /* 鬱 */
+
     /* 万 is in the JP subset but not TC: TC text falls back to JP for it. */
     const lv_font_t *f_tc_missing = lambda_fonts_resolve("你好万", 16);
     uintptr_t tc_glyph = resolved_for(f_tc_missing, 0x4F60);

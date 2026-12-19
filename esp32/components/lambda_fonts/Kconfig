@@ -22,7 +22,9 @@ menu "Lambda fonts"
         help
             Builds the Noto Sans Medium 4 bpp font subsets for Latin,
             Traditional Chinese, Japanese and loopless Thai at 16 and 20 px
-            from components/lambda_fonts/fonts. Off by default; the
-            Personal build loads devices/sdkconfig.lambda-driver.
+            from components/lambda_fonts/fonts. Replaces the legacy Unifont
+            and Noto Sans SC CJK fallback fonts, which are not linked when
+            this is on. Off by default; the Personal build loads
+            devices/sdkconfig.lambda-driver.
 
 endmenu

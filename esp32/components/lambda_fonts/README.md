@@ -8,6 +8,13 @@ depends on `MUSE_ENABLED` and defaults to `n`. With the option off the
 is linked into the image. Only the Personal build turns it on
 (`devices/sdkconfig.lambda-driver`).
 
+When enabled, the legacy Unifont (`components/muse/fonts/muse_font_cjk_16.c`)
+and Noto Sans SC (`muse_font_cjk_noto_16.c`) CJK fallback fonts are not
+compiled or linked, even if an overlay such as `devices/sdkconfig.muse-cjk`
+still sets `CONFIG_MUSE_CJK_FONT=y` for `MUSE_CJK=1` builds. Their legacy
+`#if CONFIG_MUSE_CJK_FONT` branches are disabled under Lambda fonts. With the
+option off, the existing Unifont/Noto Sans SC paths and tests are unchanged.
+
 ## Generated fonts
 
 All eight files are LVGL 9 bitmap fonts, 4 bpp, generated without compression by
@@ -33,14 +40,14 @@ Measured from the generated files:
 | `lambda_font_latin_20` | 394 | 35,358 | 27 / 5 |
 | `lambda_font_tc_16` | 5,800 | 697,770 | 31 / 9 |
 | `lambda_font_tc_20` | 5,800 | 1,081,375 | 38 / 11 |
-| `lambda_font_jp_16` | 6,832 | 815,557 | 31 / 9 |
-| `lambda_font_jp_20` | 6,832 | 1,266,565 | 38 / 11 |
+| `lambda_font_jp_16` | 2,617 | 295,477 | 31 / 9 |
+| `lambda_font_jp_20` | 2,617 | 458,327 | 38 / 11 |
 | `lambda_font_thai_16` | 87 | 3,274 | 19 / 5 |
 | `lambda_font_thai_20` | 87 | 4,765 | 23 / 6 |
 
-The bitmap totals are about 1.47 MiB at 16 px and 2.28 MiB at 20 px (3.75 MiB
+The bitmap totals are about 0.97 MiB at 16 px and 1.51 MiB at 20 px (2.48 MiB
 for both sizes); the C files also carry glyph descriptors and cmaps, about
-26 MiB of source text in total. The raw Noto metrics differ by script, so
+17.5 MiB of source text in total. The raw Noto metrics differ by script, so
 `lambda_fonts.c` wraps every script font with shared normalized metrics per
 size: 16 px reports line height 31 and base line 9, and 20 px reports 38 and
 11, matching the largest raw metrics in the set. `LAMBDA_FONTS_ENABLE` selects
@@ -97,13 +104,27 @@ through the fallback chain.
   punctuation/fullwidth forms. The pinned Noto Sans TC Medium source supplies
   5,800 glyphs; the nine code points absent from the source are U+2017, U+201B,
   U+201F, U+2023, U+2024, U+3040, U+3097, U+3098 and U+FF00.
-- **Japanese.** The 6,355 kanji code points of JIS X 0208 (rows 16-84, decoded
-  from EUC-JP by the generator), kana U+3040-30FF, CJK punctuation U+3000-303F
-  and fullwidth forms U+FF00-FFEF: 6,832 glyphs.
+- **Japanese.** `charset_jp_joyo.txt` holds the 2,136 Joyo kanji (the 2010
+  Cabinet list) plus the four JIS X 0208 forms they replaced (U+53F1, U+586B,
+  U+5265 and U+982C); kana U+3040-30FF, CJK punctuation U+3000-303F and
+  fullwidth forms U+FF00-FFEF are added as ranges: 2,617 glyphs. The earlier
+  full JIS X 0208 kanji subset (6,832 glyphs) overflowed the Mosaico slot; see
+  below.
 - **Thai.** U+0E00-0E7F, 87 glyphs present in the loopless font. The font's
   static glyph positions keep combining marks; there is no complex shaping.
 
 Korean and CJK outside these subsets are not covered.
+
+## Footprint and Mosaico build
+
+`cd esp32 && MUSE_CJK=1 tools/muse/board.sh build mosaico` builds the Personal
+Mosaico image with `CONFIG_LAMBDA_FONTS_ENABLE=y` and `CONFIG_MUSE_CJK_FONT=y`;
+the legacy Unifont CJK font is not compiled or linked. With the full JIS X 0208
+Japanese subset the linked app was 7,522,336 bytes (`0x72c820`), overflowing
+the 6,291,456-byte (`0x600000`) `ota_0` slot by 1,230,880 bytes (`0x12c820`).
+Reducing Japanese to the Joyo set above and rebuilding cleanly gives
+6,042,320 bytes, with 249,136 bytes (3.9%) free in `ota_0`. All four scripts and
+both 16 and 20 px sizes remain in the image.
 
 ## Sources and pinned hashes
 
@@ -136,11 +157,15 @@ tools/muse/gen_lambda_fonts.sh
 ```
 
 Needs `curl`, `shasum`, `python3` and `npx` (which fetches
-`lv_font_conv@1.5.3`). The script reads `charset_tc.txt`, derives the JIS X 0208
-kanji list with Python's EUC-JP codec, generates all eight files into a
-temporary directory and copies them over `fonts/` only after every source hash
-and every conversion succeeds. A failed download or checksum leaves the
-checked-in fonts untouched.
+`lv_font_conv@1.5.3`). The script reads `charset_tc.txt` and
+`charset_jp_joyo.txt` (the latter plus Python's Unicode ranges for kana, CJK
+punctuation and fullwidth forms), generates all eight files into a temporary
+directory and copies them over `fonts/` only after every source hash and every
+conversion succeeds. A failed download or checksum leaves the checked-in fonts
+untouched. `charset_jp_joyo.txt` was derived from the 2010 Joyo kanji table
+published at <https://x0213.org/joyo-kanji-code/joyo-kanji-code-u.csv> (not
+authorized by an official organization; distribution unlimited), plus the
+four JIS X 0208 forms above.
 
 ## License and notices
 
