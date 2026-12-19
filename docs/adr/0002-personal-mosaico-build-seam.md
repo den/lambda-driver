@@ -21,6 +21,10 @@ no new hooks.
 - **Split the Azure key loader into its own module.** The shared ordering,
   stale-key repair, and masking are simpler in one module. ADR 0001's key path,
   owner and mode checks, and masking stay unchanged.
+- **Anchor the module beside the personal overlay under `devices/`.** The
+  module would sit beside `sdkconfig.lambda-driver`, but it is build tooling and
+  its only caller is `board.sh`; `devices/` holds board data and docs. Keeping
+  it beside the caller puts the build seam where its changes happen.
 
 ## Interface
 
