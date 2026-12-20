@@ -506,8 +506,6 @@ if(BUILD_TESTING AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_simulator.py
         "${MUSE_LAMBDA_FONTS_DIR}/fonts/lambda_font_latin_20.c"
         "${MUSE_LAMBDA_FONTS_DIR}/fonts/lambda_font_tc_16.c"
         "${MUSE_LAMBDA_FONTS_DIR}/fonts/lambda_font_tc_20.c"
-        "${MUSE_LAMBDA_FONTS_DIR}/fonts/lambda_font_jp_16.c"
-        "${MUSE_LAMBDA_FONTS_DIR}/fonts/lambda_font_jp_20.c"
         "${MUSE_LAMBDA_FONTS_DIR}/fonts/lambda_font_thai_16.c"
         "${MUSE_LAMBDA_FONTS_DIR}/fonts/lambda_font_thai_20.c")
     target_include_directories(muse_lambda_fonts_test PRIVATE ${caption_includes} "${MUSE_LAMBDA_FONTS_DIR}")
@@ -759,8 +757,6 @@ if(BUILD_TESTING AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_simulator.py
         "${MUSE_LAMBDA_FONTS_DIR}/fonts/lambda_font_latin_20.c"
         "${MUSE_LAMBDA_FONTS_DIR}/fonts/lambda_font_tc_16.c"
         "${MUSE_LAMBDA_FONTS_DIR}/fonts/lambda_font_tc_20.c"
-        "${MUSE_LAMBDA_FONTS_DIR}/fonts/lambda_font_jp_16.c"
-        "${MUSE_LAMBDA_FONTS_DIR}/fonts/lambda_font_jp_20.c"
         "${MUSE_LAMBDA_FONTS_DIR}/fonts/lambda_font_thai_16.c"
         "${MUSE_LAMBDA_FONTS_DIR}/fonts/lambda_font_thai_20.c")
     foreach(prop INCLUDE_DIRECTORIES LINK_LIBRARIES COMPILE_OPTIONS LINK_OPTIONS COMPILE_DEFINITIONS)
@@ -898,8 +894,6 @@ if(BUILD_TESTING AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_simulator.py
         "${MUSE_LAMBDA_FONTS_DIR}/fonts/lambda_font_latin_20.c"
         "${MUSE_LAMBDA_FONTS_DIR}/fonts/lambda_font_tc_16.c"
         "${MUSE_LAMBDA_FONTS_DIR}/fonts/lambda_font_tc_20.c"
-        "${MUSE_LAMBDA_FONTS_DIR}/fonts/lambda_font_jp_16.c"
-        "${MUSE_LAMBDA_FONTS_DIR}/fonts/lambda_font_jp_20.c"
         "${MUSE_LAMBDA_FONTS_DIR}/fonts/lambda_font_thai_16.c"
         "${MUSE_LAMBDA_FONTS_DIR}/fonts/lambda_font_thai_20.c")
     target_include_directories(muse_menu_layout_lambda PRIVATE
