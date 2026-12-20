@@ -76,6 +76,19 @@ static int s_label_chain_count;
 static label_font_copy_t s_label_fonts[LABEL_FONT_COPIES];
 static int s_label_font_count;
 
+/* App UI font wrapper cache, keyed by (primary, size bucket). On exhaustion
+ * the shared TC->Thai chain head is returned, never the bare primary. */
+#define APP_FONT_COPIES 8
+
+typedef struct {
+    lv_font_t font;
+    const lv_font_t *base;
+    int size;
+} app_font_copy_t;
+
+static app_font_copy_t s_app_fonts[APP_FONT_COPIES];
+static int s_app_font_count;
+
 static lambda_fonts_size_t s_pager_size = {.px = 16, .scale = 1};
 
 static const lv_font_t *raw_font(int size, lambda_fonts_script_t script)
@@ -431,6 +444,31 @@ const lv_font_t *lambda_fonts_label_font(const char *text, const lv_font_t *prim
         return NULL;
     }
     return label_font_with_fallback(text, primary);
+}
+
+const lv_font_t *lambda_fonts_app_font(const lv_font_t *primary, int px)
+{
+    if (!primary) {
+        return NULL;
+    }
+    lambda_fonts_init();
+    int size = px >= 20 ? 1 : 0;
+    const lv_font_t *chain = &s_chains[size][0][0].font;
+    for (int i = 0; i < s_app_font_count; i++) {
+        if (s_app_fonts[i].base == primary && s_app_fonts[i].size == size) {
+            return &s_app_fonts[i].font;
+        }
+    }
+    if (s_app_font_count >= APP_FONT_COPIES) {
+        ESP_LOGW(TAG, "app font cache full; using shared Noto chain");
+        return chain;
+    }
+    app_font_copy_t *copy = &s_app_fonts[s_app_font_count++];
+    copy->base = primary;
+    copy->size = size;
+    copy->font = *primary;
+    copy->font.fallback = chain;
+    return &copy->font;
 }
 
 void lambda_fonts_style_scaled_label(lv_obj_t *label, const lv_font_t *font, int logical_w, int logical_h, int scale,
