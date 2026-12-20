@@ -50,19 +50,21 @@ idf_component_register(
     WHOLE_ARCHIVE
 )
 
-if(CONFIG_MUSE_WASM_APPS)
+if(CONFIG_MUSE_WASM_APPS AND NOT CMAKE_BUILD_EARLY_EXPANSION)
     # WAMR 2.4's ESP-IDF port on IDF v6, interpreter only. Its file layer is
     # for WASI (off) and wants newlib's *at() calls, which picolibc lacks; its
     # platform file wants <sys/stat.h> (C/C++ only, so invokeNative_riscv.S
     # still assembles). Instruction metering gives each call into an app its
     # budget. On esp32s31 the fork's lambda_wamr component fetches and patches
-    # upstream 2.4.6 at build time (components/lambda_wamr/README.md); every
-    # other target uses the upstream component from idf_component.yml.
+    # upstream 2.4.6 at build time and exposes its source directory as a
+    # component property (components/lambda_wamr/README.md); every other target
+    # uses the upstream component from idf_component.yml.
     if(CONFIG_IDF_TARGET_ESP32S31)
         idf_component_get_property(wamr_lib lambda_wamr COMPONENT_LIB)
-        include("${CMAKE_CURRENT_LIST_DIR}/../lambda_wamr/wamr_config.cmake")
-        lambda_wamr_fetch()
-        set(wamr_dir "${LAMBDA_WAMR_SOURCE_DIR}")
+        idf_component_get_property(wamr_dir lambda_wamr LAMBDA_WAMR_SOURCE_DIR)
+        if(NOT wamr_dir)
+            message(FATAL_ERROR "lambda_wamr did not expose LAMBDA_WAMR_SOURCE_DIR")
+        endif()
     else()
         idf_component_get_property(wamr_lib wasm-micro-runtime COMPONENT_LIB)
         idf_component_get_property(wamr_dir wasm-micro-runtime COMPONENT_DIR)

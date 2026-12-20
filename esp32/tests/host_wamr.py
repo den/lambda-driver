@@ -24,15 +24,15 @@ get it: never a skip."""
 
 from __future__ import annotations
 
-import hashlib
+from dataclasses import dataclass
 import os
 import re
 import shutil
 import subprocess
-import tarfile
 import tempfile
-import urllib.request
 from pathlib import Path
+
+from host_archive import ArchivePin, HostArchive, sha256
 
 ROOT = Path(__file__).resolve().parents[1]
 COMPONENT = ROOT / 'components/lambda_wamr'
@@ -40,96 +40,53 @@ CONFIG = COMPONENT / 'wamr_config.cmake'
 CACHE = ROOT / 'build-host-wamr'
 
 
-def pin() -> tuple[str, str, list[str], str, Path]:
+@dataclass(frozen=True)
+class WamrPin:
+    """What wamr_config.cmake pins: version, commit, URLs, SHA-256 and patch path."""
+
+    version: str
+    commit: str
+    urls: tuple[str, ...]
+    sha256: str
+    patch: Path
+
+
+def pin() -> WamrPin:
     """What wamr_config.cmake pins: version, commit, URLs, SHA-256 and patch."""
     cfg = CONFIG.read_text()
     version = re.search(r'set\(LAMBDA_WAMR_VERSION\s+"?([^"\s)]+)"?\)', cfg).group(1)
     commit = re.search(r'set\(LAMBDA_WAMR_COMMIT\s+"?([^"\s)]+)"?\)', cfg).group(1)
-    urls = re.findall(r'"(https://[^"]+)"', re.search(r'set\(LAMBDA_WAMR_URLS\s+([^)]*)\)', cfg).group(1))
+    urls = tuple(re.findall(r'"(https://[^"]+)"', re.search(r'set\(LAMBDA_WAMR_URLS\s+([^)]*)\)', cfg).group(1)))
     sha = re.search(r'set\(LAMBDA_WAMR_SHA256\s+([0-9a-f]{64})\)', cfg).group(1)
     patch = re.search(r'set\(LAMBDA_WAMR_PATCH\s+"?\$\{CMAKE_CURRENT_LIST_DIR\}/([^"\s)]+)"?\)', cfg).group(1)
-    return version, commit, urls, sha, CONFIG.parent / patch
+    return WamrPin(version, commit, urls, sha, CONFIG.parent / patch)
 
 
-def sha256(path: Path) -> str:
-    h = hashlib.sha256()
-    with open(path, 'rb') as f:
-        for block in iter(lambda: f.read(1 << 20), b''):
-            h.update(block)
-    return h.hexdigest()
+def _archive(p: WamrPin) -> HostArchive:
+    return HostArchive(label='WAMR', pin=ArchivePin(p.version, p.urls, p.sha256), cache=CACHE,
+                       env='MUSE_WAMR_TARBALL', filename=f'wamr-{p.version}.tar.gz')
 
 
 def tarball() -> Path:
     """The pinned official archive, checked against its SHA-256 (downloaded into CACHE if needed)."""
-    version, _, urls, want, _ = pin()
-    local = os.environ.get('MUSE_WAMR_TARBALL')
-    path = Path(local) if local else CACHE / f'wamr-{version}.tar.gz'
-    if not path.is_file():
-        if local:
-            raise AssertionError(f'MUSE_WAMR_TARBALL={local} is not a file')
-        CACHE.mkdir(parents=True, exist_ok=True)
-        errors = []
-        for url in urls:
-            fd, tmp = tempfile.mkstemp(dir=CACHE, suffix='.part')
-            try:
-                with os.fdopen(fd, 'wb') as out, urllib.request.urlopen(url, timeout=120) as r:
-                    shutil.copyfileobj(r, out)
-                if sha256(Path(tmp)) == want:
-                    os.replace(tmp, path)
-                    break
-                errors.append(f'{url}: SHA-256 mismatch')
-            except OSError as e:
-                errors.append(f'{url}: {e}')
-            if os.path.exists(tmp):
-                os.unlink(tmp)
-        else:
-            raise AssertionError(
-                f"WAMR {version} couldn't be fetched ({'; '.join(errors)}): download the archive "
-                f'from {urls[0]} and set MUSE_WAMR_TARBALL to it')
-    got = sha256(path)
-    if got != want:
-        raise AssertionError(f'{path} is not the pinned WAMR {version} archive: SHA-256 {got}, want {want}')
-    return path
+    return _archive(pin()).tarball()
 
 
 def source_dir() -> Path:
     """The unpatched official source tree, extracted from the checked archive (once per archive)."""
-    version, commit, _, want, _ = pin()
-    archive = tarball()
-    dest = CACHE / f'wasm-micro-runtime-{version}'
-    stamp = dest / '.sha256'
-    if stamp.is_file() and stamp.read_text().strip() == want:
-        return dest
-    CACHE.mkdir(parents=True, exist_ok=True)
-    tmp = Path(tempfile.mkdtemp(dir=CACHE, prefix='extract-'))
-    try:
-        with tarfile.open(archive) as t:
-            top = f'wasm-micro-runtime-{commit}/'
-            for m in t.getmembers():
-                if not (m.name == top[:-1] or m.name.startswith(top)) or not (
-                        m.isfile() or m.isdir() or m.issym() or m.islnk()):
-                    raise AssertionError(f'unexpected entry in {archive.name}: {m.name}')
-            if hasattr(tarfile, 'data_filter'):
-                t.extractall(tmp, filter='data')
-            else:
-                t.extractall(tmp)
-        (tmp / top / '.sha256').write_text(want + '\n')
-        if dest.exists():
-            shutil.rmtree(dest)
-        os.replace(tmp / top, dest)
-    finally:
-        shutil.rmtree(tmp, ignore_errors=True)
-    return dest
+    p = pin()
+    return _archive(p).extract(top=f'wasm-micro-runtime-{p.commit}',
+                               dest_name=f'wasm-micro-runtime-{p.version}', allow_links=True)
 
 
 def patched_dir() -> Path:
     """A copy of the official source with the pinned S31 patch applied, as the component builds it."""
-    version, _, _, want, patch = pin()
+    p = pin()
     source = source_dir()
-    patch_hash = sha256(patch)
-    dest = CACHE / f'wasm-micro-runtime-{version}-patched'
+    patch_hash = sha256(p.patch)
+    dest = CACHE / f'wasm-micro-runtime-{p.version}-patched'
     stamp = dest / '.stamp'
-    stamp_text = f'{want} {patch_hash}\n'
+    stamp_text = f'{p.sha256} {patch_hash}\n'
     if stamp.is_file() and stamp.read_text() == stamp_text:
         return dest
     CACHE.mkdir(parents=True, exist_ok=True)
@@ -137,10 +94,10 @@ def patched_dir() -> Path:
     try:
         tree = tmp / 'tree'
         shutil.copytree(source, tree, ignore=shutil.ignore_patterns('.sha256'))
-        result = subprocess.run(['git', 'apply', '--whitespace=nowarn', str(patch)], cwd=tree,
+        result = subprocess.run(['git', 'apply', '--whitespace=nowarn', str(p.patch)], cwd=tree,
                                 capture_output=True, text=True)
         if result.returncode != 0:
-            raise AssertionError(f'the pinned S31 patch does not apply to the official WAMR {version} archive: '
+            raise AssertionError(f'the pinned S31 patch does not apply to the official WAMR {p.version} archive: '
                                  f'{result.stdout}{result.stderr}')
         (tree / '.stamp').write_text(stamp_text)
         if dest.exists():

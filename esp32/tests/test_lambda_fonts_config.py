@@ -61,15 +61,15 @@ class LambdaFontsConfigTest(unittest.TestCase):
         ])
 
     def test_docs_record_the_japanese_drop_and_tc_fallback_limits(self) -> None:
-        docs = (
-            COMPONENT / "README.md",
-            ROOT.parent / "docs" / "adr" / "0003-lambda-noto-font-set.md",
-            ROOT.parent / "docs" / "agents" / "mosaico-notes.md",
-        )
-        for path in docs:
+        # The limitation lives in the component README and the decision ADR;
+        # the Mosaico notes link to the ADR instead of repeating the details.
+        for path in (COMPONENT / "README.md", ROOT.parent / "docs" / "adr" / "0003-lambda-noto-font-set.md"):
             text = path.read_text(encoding="utf-8").lower()
             self.assertIn("shinjitai", text, f"{path} must document the missing Japanese shinjitai limitation")
             self.assertIn("tc", text, f"{path} must describe the TC fallback")
+        notes = (ROOT.parent / "docs" / "agents" / "mosaico-notes.md").read_text(encoding="utf-8")
+        self.assertIn("0003-lambda-noto-font-set.md", notes)
+        self.assertIn("lambda_fonts/README.md", notes)
 
 
 if __name__ == "__main__":

@@ -44,7 +44,8 @@ the caller's globals.
   On the base Personal Mosaico build (no profile-changing extras; `MUSE_CJK`
   allowed), it also appends the upstream apps overlay before the personal
   overlay and the apps-only static-buffers overlay after it, without requiring
-  `MUSE_APPS=1`; an existing apps overlay is not duplicated. See
+  `MUSE_APPS=1`; an existing apps overlay is not duplicated. The caller passes
+  whether the build is base. See
   [ADR 0004](0004-default-webassembly-apps-personal-mosaico.md).
 - `prepare` appends the **Personal sdkconfig fragment** and then the Azure key
   fragment to defaults and prints their source lines. It also repairs stale
@@ -101,10 +102,9 @@ apps-only static-buffers overlays first added by
   limited internal DMA headroom with extra PSRAM, CPU, and power costs. See
   [Mosaico animated avatar clips: memory findings](../research/mosaico-avatar-animations.md).
 - The **Personal build module** enables WebAssembly apps by default only for
-  the base Personal Mosaico build, loading the upstream apps overlay and the
-  apps-only static-buffers overlay; non-base variants stay apps-off unless
-  `MUSE_APPS=1` is explicit. Old build directories need their generated
-  `sdkconfig` deleted once so the new defaults apply.
+  the base Personal Mosaico build; see
+  [ADR 0004](0004-default-webassembly-apps-personal-mosaico.md) for its
+  overlays, exclusions and clean-build note.
 - The **Personal sdkconfig fragment** remains the place for machine-local
   settings outside git. `LAMBDA_DRIVER_FRAGMENT` names another file; an empty
   value disables it. The avatar clip pack path is commented out there for now;

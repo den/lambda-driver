@@ -28,14 +28,15 @@ are relative to `esp32/` unless stated otherwise. This file lives in
 Mosaico build (no profile-changing extras; `MUSE_CJK=1` allowed) enables apps
 by default without `MUSE_APPS=1` through the Personal build module, which
 appends that overlay plus the tracked apps-only
-`devices/sdkconfig.muse-apps-static-buffers` overlay; explicit `MUSE_APPS=1`
-is idempotent and non-base Mosaico profiles remain apps-off unless explicitly
-requested. An old build directory with a generated `sdkconfig` needs a clean
-build once for the new defaults to apply (see
-`docs/adr/0004-default-webassembly-apps-personal-mosaico.md`). Apps run on boards
-with the full LVGL UI and PSRAM, replacing the face. They can be installed
-for the launcher (Apps in Settings or the menu), get buttons and touch,
-follow the chat, read files, keep state and use registered hardware.
+`devices/sdkconfig.lambda-driver-apps-static-buffers` overlay; explicit
+`MUSE_APPS=1` is idempotent and non-base Mosaico profiles remain apps-off
+unless explicitly requested. Overlay order, exclusions, partitions and the
+clean-build note for an old generated `sdkconfig` are in
+[ADR 0004](../../../docs/adr/0004-default-webassembly-apps-personal-mosaico.md).
+Apps run on boards with the full LVGL UI and PSRAM, replacing the face. They
+can be installed for the launcher (Apps in Settings or the menu), get buttons
+and touch, follow the chat, read files, keep state and use registered
+hardware.
 They're off until the person turns on Run apps in Settings (or the menu),
 kept in NVS; off, Muse isn't offered the app commands and they're refused.
 Changing it restarts the gadget, so `link.register` follows it.
@@ -70,9 +71,9 @@ Keep the send reserve intact rather than reducing it to make a test pass.
 This is a build recommendation, not a global default: neither Kconfig nor
 `devices/sdkconfig.muse-apps` enables it automatically. The base Personal
 Mosaico build gets it from the tracked apps-only
-`devices/sdkconfig.muse-apps-static-buffers` overlay loaded by the Personal
-build module; keep other opt-in fragments scoped to apps builds so apps-off
-images remain unchanged.
+`devices/sdkconfig.lambda-driver-apps-static-buffers` overlay loaded by the
+Personal build module; keep other opt-in fragments scoped to apps builds so
+apps-off images remain unchanged.
 
 ### Component structure
 
@@ -118,7 +119,8 @@ module files at configure time: after adding one, run
 WAMR and the component's own cJSON dependency are keyed on `MUSE_APPS_WAMR`,
 defined on every target as `MUSE_BOARD_ID` is. On `esp32s31` the fork-owned
 `components/lambda_wamr` component fetches and patches upstream WAMR 2.4.6 at
-build time; other targets use the upstream git dependency from
+build time when `CONFIG_LAMBDA_WAMR_ENABLE` is enabled by the Personal
+Mosaico overlay; other targets use the upstream git dependency from
 `idf_component.yml`. Its [README](../lambda_wamr/README.md) records the
 archive pin and the upstream-sync retirement checklist. A build without apps must keep
 the loaded-section sizes it had before: compare against main. Everything

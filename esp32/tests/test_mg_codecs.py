@@ -213,12 +213,13 @@ class MgCodecsTest(unittest.TestCase):
         # components/libopus fetches xiph.org's opus-1.6.1.tar.gz at build time (not vendored) and FetchContent checks
         # it against the SHA-256 Xiph's SHA256SUMS.txt lists before extracting; the host tests take the same archive
         # the same way (host_opus.py). A changed pin fails here until it is checked against Xiph's list again.
-        version, urls, sha = host_opus.pin()
-        self.assertEqual((version, sha), ("1.6.1", "6ffcb593207be92584df15b32466ed64bbec99109f007c82205f0194572411a1"))
-        self.assertTrue(urls and all(u.startswith("https://") and u.endswith(f"/opus-{version}.tar.gz") for u in urls), urls)
-        self.assertEqual(hashlib.sha256(host_opus.tarball().read_bytes()).hexdigest(), sha)
+        p = host_opus.pin()
+        self.assertEqual((p.version, p.sha256), ("1.6.1", "6ffcb593207be92584df15b32466ed64bbec99109f007c82205f0194572411a1"))
+        self.assertTrue(p.urls and all(u.startswith("https://") and u.endswith(f"/opus-{p.version}.tar.gz")
+                                       for u in p.urls), p.urls)
+        self.assertEqual(hashlib.sha256(host_opus.tarball().read_bytes()).hexdigest(), p.sha256)
         opus = host_opus.opus_dir()
-        self.assertEqual((opus / "package_version").read_text().strip(), f'PACKAGE_VERSION="{version}"')
+        self.assertEqual((opus / "package_version").read_text().strip(), f'PACKAGE_VERSION="{p.version}"')
         # What the firmware compiles is upstream's CELT layer as its own build lists it, nothing more or less.
         text = (opus / "celt_sources.mk").read_text().replace("\\\n", " ")
         upstream = re.search(r"^CELT_SOURCES\s*=\s*(.*)$", text, re.M).group(1).split()
