@@ -103,6 +103,43 @@ static uintptr_t resolved_for(const lv_font_t *font, uint32_t cp)
     return (uintptr_t)g.resolved_font;
 }
 
+typedef const lv_font_t *(*dummy_wrap_fn)(const lv_font_t *primary);
+
+/* Wrap successive dummy primaries until the cache is full and returns the
+ * shared `chain` head. Every earlier wrapper keeps its own interface and
+ * resolves TC through `chain`. */
+static void check_cache_exhaustion(dummy_wrap_fn wrap, const lv_font_t *chain, bool check_fallback)
+{
+    for (int i = 0; i < 64; i++) {
+        dummies[i].get_glyph_dsc = dummy_get_glyph_dsc;
+    }
+    bool exhausted = false;
+    for (int i = 0; i < 64; i++) {
+        const lv_font_t *f = wrap(&dummies[i]);
+        if (f == chain) {
+            assert(resolved_for(f, 0x4F60) == (uintptr_t)chain);
+            exhausted = true;
+            break;
+        }
+        assert(f != &dummies[i]);
+        if (check_fallback) {
+            assert(f->fallback == chain);
+        }
+        assert(resolved_for(f, 0x4F60) == (uintptr_t)chain);
+    }
+    assert(exhausted);
+}
+
+static const lv_font_t *wrap_label_tc(const lv_font_t *primary)
+{
+    return lambda_fonts_label_font(SAMPLE_TC, primary);
+}
+
+static const lv_font_t *wrap_app_16(const lv_font_t *primary)
+{
+    return lambda_fonts_app_font(primary, 16);
+}
+
 static void check_shared_metrics(int px, int line, int base)
 {
     assert(lambda_fonts_line_height(px) == line);
@@ -288,22 +325,8 @@ static void test_resolver(void)
 
     /* A full label-font cache still returns a working scripted fallback, not
      * the unwrapped primary font. */
-    for (int i = 0; i < 64; i++) {
-        dummies[i].get_glyph_dsc = dummy_get_glyph_dsc;
-    }
     const lv_font_t *want_tc = lambda_fonts_script_chain(SAMPLE_TC, 16);
-    bool exhausted = false;
-    for (int i = 0; i < 64; i++) {
-        const lv_font_t *f = lambda_fonts_label_font(SAMPLE_TC, &dummies[i]);
-        if (f == want_tc) {
-            assert(resolved_for(f, 0x4F60) == (uintptr_t)want_tc);
-            exhausted = true;
-            break;
-        }
-        assert(f != &dummies[i]);
-        assert(resolved_for(f, 0x4F60) == (uintptr_t)want_tc);
-    }
-    assert(exhausted);
+    check_cache_exhaustion(wrap_label_tc, want_tc, false);
 
     lv_deinit();
     printf("resolver: TC/TH/Latin classification (kana via TC), shared metrics and glyphs OK\n");
@@ -899,48 +922,39 @@ static void test_app(void)
     assert(chain16 && chain20 && chain16 != chain20);
 
     const lv_font_t *w14 = lambda_fonts_app_font(&lv_font_montserrat_14, 14);
-    assert(w14 && w14 != &lv_font_montserrat_14);
-    assert(w14->line_height == lv_font_get_line_height(&lv_font_montserrat_14));
-    assert(w14->base_line == lv_font_montserrat_14.base_line);
-    assert(w14->fallback == chain16);
     assert(lambda_fonts_app_font(&lv_font_montserrat_14, 14) == w14);
     assert(lambda_fonts_app_font(&lv_font_montserrat_14, 19) == w14);
 
     const lv_font_t *w14_20 = lambda_fonts_app_font(&lv_font_montserrat_14, 20);
     assert(w14_20 && w14_20 != w14);
-    assert(w14_20->line_height == lv_font_get_line_height(&lv_font_montserrat_14));
-    assert(w14_20->base_line == lv_font_montserrat_14.base_line);
-    assert(w14_20->fallback == chain20);
     assert(lambda_fonts_app_font(&lv_font_montserrat_14, 48) == w14_20);
 
     const lv_font_t *w16 = lambda_fonts_app_font(&lv_font_montserrat_16, 16);
     const lv_font_t *w20 = lambda_fonts_app_font(&lv_font_montserrat_20, 20);
     const lv_font_t *w28 = lambda_fonts_app_font(&lv_font_montserrat_28, 28);
-    assert(w16 && w16->fallback == chain16);
-    assert(w20 && w20->fallback == chain20);
-    assert(w28 && w28->fallback == chain20);
-    assert(w16->line_height == lv_font_get_line_height(&lv_font_montserrat_16));
-    assert(w20->line_height == lv_font_get_line_height(&lv_font_montserrat_20));
-    assert(w28->line_height == lv_font_get_line_height(&lv_font_montserrat_28));
-    assert(w16->base_line == lv_font_montserrat_16.base_line);
-    assert(w20->base_line == lv_font_montserrat_20.base_line);
-    assert(w28->base_line == lv_font_montserrat_28.base_line);
 
     static const char *const MIXED = "Muse 你好，今日抽邊張牌？ สวัสดีครับ";
     const struct {
         const lv_font_t *font;
+        const lv_font_t *primary;
         const lv_font_t *chain;
         int px;
     } WRAPPED[] = {
-        { w14, chain16, 16 },
-        { w16, chain16, 16 },
-        { w20, chain20, 20 },
-        { w28, chain20, 20 },
+        { w14, &lv_font_montserrat_14, chain16, 16 },
+        { w14_20, &lv_font_montserrat_14, chain20, 20 },
+        { w16, &lv_font_montserrat_16, chain16, 16 },
+        { w20, &lv_font_montserrat_20, chain20, 20 },
+        { w28, &lv_font_montserrat_28, chain20, 20 },
     };
     for (size_t i = 0; i < sizeof(WRAPPED) / sizeof(WRAPPED[0]); i++) {
         const lv_font_t *f = WRAPPED[i].font;
+        const lv_font_t *primary = WRAPPED[i].primary;
         const lv_font_t *chain = WRAPPED[i].chain;
         int px = WRAPPED[i].px;
+        assert(f && f != primary);
+        assert(f->line_height == lv_font_get_line_height(primary));
+        assert(f->base_line == primary->base_line);
+        assert(f->fallback == chain);
         check_wrapped_glyphs(f, MIXED);
         assert(resolved_for(f, 'H') == (uintptr_t)f);
         assert(resolved_for(f, 0x4F60) == (uintptr_t)chain);          /* 你 */
@@ -968,22 +982,7 @@ static void test_app(void)
 
     /* The cache keeps at most eight wrappers; once full, lookups return the
      * shared TC->Thai chain head, never the bare primary. */
-    for (int i = 0; i < 64; i++) {
-        dummies[i].get_glyph_dsc = dummy_get_glyph_dsc;
-    }
-    bool exhausted = false;
-    for (int i = 0; i < 64; i++) {
-        const lv_font_t *f = lambda_fonts_app_font(&dummies[i], 16);
-        assert(f != &dummies[i]);
-        if (f == chain16) {
-            assert(resolved_for(f, 0x4F60) == (uintptr_t)chain16);
-            exhausted = true;
-            break;
-        }
-        assert(f->fallback == chain16);
-        assert(resolved_for(f, 0x4F60) == (uintptr_t)chain16);
-    }
-    assert(exhausted);
+    check_cache_exhaustion(wrap_app_16, chain16, true);
 
     lv_deinit();
     printf("app: cached wrapper identity, size chains, metrics and glyphs OK\n");

@@ -83,7 +83,7 @@ static int s_label_font_count;
 typedef struct {
     lv_font_t font;
     const lv_font_t *base;
-    int size;
+    int bucket;   /* 0 = 16 px chain, 1 = 20 px chain */
 } app_font_copy_t;
 
 static app_font_copy_t s_app_fonts[APP_FONT_COPIES];
@@ -157,9 +157,19 @@ void lambda_fonts_init(void)
     s_ready = true;
 }
 
+/* Existing resolver callers use exact 16/20 px sizes; keep their mapping
+ * unchanged. */
 static int size_index(int px)
 {
     return px == 20 ? 1 : 0;
+}
+
+/* App UI fonts pick their fallback chain by threshold: 14, 16 and 17-19 use
+ * the 16 px chain, while 20 and larger (including 28 px) use the 20 px chain.
+ * This intentionally differs from size_index()'s exact 20 px check. */
+static int app_chain_bucket(int px)
+{
+    return px >= 20 ? 1 : 0;
 }
 
 /* The UTF-8 code point at s, and its byte length in *len; -1 for a broken
@@ -452,10 +462,11 @@ const lv_font_t *lambda_fonts_app_font(const lv_font_t *primary, int px)
         return NULL;
     }
     lambda_fonts_init();
-    int size = px >= 20 ? 1 : 0;
-    const lv_font_t *chain = &s_chains[size][0][0].font;
+    int bucket = app_chain_bucket(px);
+    /* s_chains[bucket][0] is the shared TC->Thai chain head (primary 0 = TC). */
+    const lv_font_t *chain = &s_chains[bucket][0][0].font;
     for (int i = 0; i < s_app_font_count; i++) {
-        if (s_app_fonts[i].base == primary && s_app_fonts[i].size == size) {
+        if (s_app_fonts[i].base == primary && s_app_fonts[i].bucket == bucket) {
             return &s_app_fonts[i].font;
         }
     }
@@ -465,7 +476,7 @@ const lv_font_t *lambda_fonts_app_font(const lv_font_t *primary, int px)
     }
     app_font_copy_t *copy = &s_app_fonts[s_app_font_count++];
     copy->base = primary;
-    copy->size = size;
+    copy->bucket = bucket;
     copy->font = *primary;
     copy->font.fallback = chain;
     return &copy->font;
