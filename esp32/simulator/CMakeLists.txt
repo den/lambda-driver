@@ -517,7 +517,7 @@ if(BUILD_TESTING AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_simulator.py
     if(MUSE_SIM_SANITIZERS)
         target_link_options(muse_lambda_fonts_test PRIVATE -fsanitize=address,undefined -fno-omit-frame-pointer)
     endif()
-    foreach(mode resolver ui ui_band compact long latest labels subs)
+    foreach(mode resolver ui ui_band compact long latest labels app subs)
         add_test(NAME muse_lambda_fonts_${mode} COMMAND muse_lambda_fonts_test ${mode})
         set_tests_properties(muse_lambda_fonts_${mode} PROPERTIES
             ENVIRONMENT "SDL_VIDEODRIVER=dummy;SDL_AUDIODRIVER=dummy;ASAN_OPTIONS=detect_leaks=0:halt_on_error=1"
@@ -605,7 +605,8 @@ if(BUILD_TESTING AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_simulator.py
         "${CMAKE_CURRENT_SOURCE_DIR}/compat"
         "${MUSE_COMPONENT_DIR}"
         "${MUSE_COMPONENT_DIR}/../muse_apps"
-        "${MUSE_COMPONENT_DIR}/../capabilities_registry/include")
+        "${MUSE_COMPONENT_DIR}/../capabilities_registry/include"
+        "${MUSE_COMPONENT_DIR}/../lambda_fonts")
     target_link_libraries(muse_apps_ui_text_test PRIVATE ${MUSE_SIM_LVGL_TARGET} ${MUSE_SIM_SDL_TARGET}
                           Threads::Threads m)
     # The simulator's LVGL has no PNG or JPEG decoder: muse_apps_ui.c's decode leaves its inputs unused.

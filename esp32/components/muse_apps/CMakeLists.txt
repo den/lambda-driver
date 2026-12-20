@@ -45,7 +45,7 @@ idf_component_register(
     # muse_vstream: muse_video.h includes its header (CONFIG_MUSE_VIDEO).
     # lwip: esp_sntp.h (sys_time leaves SNTP alone when something else started it).
     PRIV_REQUIRES muse muse_vstream capabilities_registry esp_timer esp_hw_support esp_netif esp_partition pthread mbedtls
-                  nvs_flash lwip lambda_wamr
+                  nvs_flash lwip lambda_wamr lambda_fonts
     # Whole, so the modules' imports override the weak stubs.
     WHOLE_ARCHIVE
 )

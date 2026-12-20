@@ -117,6 +117,15 @@ int lambda_fonts_line_height(int px);
  * never silently lost). */
 const lv_font_t *lambda_fonts_label_font(const char *text, const lv_font_t *primary);
 
+/* Wrap an app UI `primary` font with the shared Traditional Chinese->Thai
+ * Noto fallback chain selected by `px`: the 16 px chain below 20 and the
+ * 20 px chain at or above. The wrapper keeps `primary`'s line height and base
+ * line. Returns NULL when `primary` is NULL. Lookups are cached by primary
+ * pointer and size bucket (at most eight wrappers), so repeated calls return
+ * the same pointer; on cache exhaustion the shared chain head is returned,
+ * never the bare primary. */
+const lv_font_t *lambda_fonts_app_font(const lv_font_t *primary, int px);
+
 /* Set a label's font and logical box, and magnify it around `pivot` for the
  * Text size setting's scale (1 or 2). width/height are the label's unscaled
  * dimensions; 0 leaves that dimension unchanged. */
@@ -135,6 +144,12 @@ const lv_font_t *lambda_fonts_pager_font(const char *text);
 static inline const lv_font_t *lambda_fonts_label_font(const char *text, const lv_font_t *primary)
 {
     (void)text;
+    return primary;
+}
+
+static inline const lv_font_t *lambda_fonts_app_font(const lv_font_t *primary, int px)
+{
+    (void)px;
     return primary;
 }
 

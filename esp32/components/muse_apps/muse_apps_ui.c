@@ -34,6 +34,7 @@
 #include "esp_heap_caps.h"
 #include "esp_log.h"
 #include "esp_pthread.h"
+#include "lambda_fonts.h"
 #include "lvgl.h"
 #include "muse_app_view.h"
 #include "muse_apps_priv.h"
@@ -273,15 +274,15 @@ const lv_font_t *muse_apps_ui_font(int32_t id)
 {
     switch (id) {
     case GADGET_FONT_DEFAULT:
-    case GADGET_FONT_14: return &lv_font_montserrat_14;
+    case GADGET_FONT_14: return lambda_fonts_app_font(&lv_font_montserrat_14, 14);
 #if LV_FONT_MONTSERRAT_16
-    case GADGET_FONT_16: return &lv_font_montserrat_16;
+    case GADGET_FONT_16: return lambda_fonts_app_font(&lv_font_montserrat_16, 16);
 #endif
 #if LV_FONT_MONTSERRAT_20
-    case GADGET_FONT_20: return &lv_font_montserrat_20;
+    case GADGET_FONT_20: return lambda_fonts_app_font(&lv_font_montserrat_20, 20);
 #endif
 #if LV_FONT_MONTSERRAT_28
-    case GADGET_FONT_28: return &lv_font_montserrat_28;
+    case GADGET_FONT_28: return lambda_fonts_app_font(&lv_font_montserrat_28, 28);
 #endif
 #if LV_FONT_MONTSERRAT_48
     case GADGET_FONT_48: return &lv_font_montserrat_48;

@@ -104,10 +104,19 @@ Latest Reply's body uses the Noto resolver at the mapped Text size, just like
 replies and captions. Its chrome labels (the "LATEST REPLY" title and "New
 reply" button) keep their unscii-16 primary with the label fallback.
 
+App UI fonts use `lambda_fonts_app_font(primary, px)`, which wraps the
+Montserrat primary with the shared Traditional Chinese→Thai Noto chain while
+keeping the primary's line height and base line. Sizes below 20 use the 16 px
+chain and sizes at or above 20 use the 20 px chain. The bounded cache holds at
+most eight wrappers keyed by primary pointer and size bucket, so repeated
+lookups return the same pointer; when full it logs a warning and returns the
+shared chain head rather than the bare primary. With Lambda fonts disabled the
+inline stub returns the primary unchanged.
+
 The resolver is compiled only when `CONFIG_LAMBDA_FONTS_ENABLE` is on. With
 the option off, the component registers no sources and the existing Unifont
 and Montserrat reply/caption paths run unchanged. The simulator test target
-`muse_lambda_fonts_test` (`muse_lambda_fonts_{resolver,ui,compact,long,latest,labels,subs}`,
+`muse_lambda_fonts_test` (`muse_lambda_fonts_{resolver,ui,compact,long,latest,labels,app,subs}`,
 plus Mosaico 480x480 geometry variants in CTest) checks classification, glyph
 availability, shared metrics, size mapping, paging/layout fit, label fallback,
 Latest Reply (including its Extra large new-reply padding), emoji fallback and
