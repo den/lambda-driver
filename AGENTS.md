@@ -41,8 +41,11 @@ cd esp32 && MUSE_CJK=1 tools/muse/board.sh flash mosaico
 - Install only through retained Vibe Mode with `tools/muse/board.sh flash
   mosaico`. Never run `idf.py flash` or `esptool`; they overwrite Vibe
   Mode. Recovery: hold AI while powering on.
-- Ask before flashing the device, committing, or pushing. Keep commits
-  small and atomic on `den/mosaico`.
+- Ask before flashing the device, committing, or pushing, except that
+  invoking `/implement-spec` (or approving its plan) authorizes commits and
+  merges on its integration branch. Pushing and flashing still need explicit
+  confirmation unless the user asked for them. Keep commits small and atomic
+  on `den/mosaico`.
 
 ## Editing rules
 
@@ -52,6 +55,7 @@ cd esp32 && MUSE_CJK=1 tools/muse/board.sh flash mosaico
   its own Kconfig option defaulting to off.
 - Keep hooks into upstream files minimal; in `esp32/components/muse/`,
   limit changes to a small call site.
+- Coding and review standards for fork changes are in `CODING_STANDARDS.md`.
 - Put personal config in `esp32/devices/sdkconfig.lambda-driver`, not in
   upstream sdkconfig files.
 - Keep secrets outside git. Use no identifiers starting with `mga_`, `mgr_`,
