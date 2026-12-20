@@ -34,9 +34,9 @@
 # MUSE_POWER_TEST=1 adds the board's diagnostic overlay and a -power-test suffix.
 # MUSE_APPS=1 adds devices/sdkconfig.muse-apps (WebAssembly apps: app.run) in
 # build-muse-<profile>-apps/. The base Personal Mosaico build loads it plus the
-# apps-only devices/sdkconfig.muse-apps-static-buffers overlay by default
-# without MUSE_APPS=1; MUSE_APPS=1 there is idempotent and non-base profiles
-# stay apps-off.
+# apps-only devices/sdkconfig.lambda-driver-apps-static-buffers overlay by
+# default without MUSE_APPS=1; MUSE_APPS=1 there is idempotent and non-base
+# profiles stay apps-off.
 # MUSE_CJK=1 adds devices/sdkconfig.muse-cjk (Chinese, Japanese and Korean
 # captions) in build-muse-<profile>-cjk/.
 # MUSE_MIRROR=1 adds the cable mirror in build-muse-<profile>-mirror/.
@@ -50,8 +50,8 @@
 # and the Azure key fragment (LAMBDA_TTS_KEY_FRAGMENT defaults to
 # ~/.config/lambda-driver/sdkconfig.azure_tts; empty disables either), and
 # masks secrets in logs. On the base Personal Mosaico build it also appends
-# devices/sdkconfig.muse-apps and devices/sdkconfig.muse-apps-static-buffers
-# by default.
+# devices/sdkconfig.muse-apps and
+# devices/sdkconfig.lambda-driver-apps-static-buffers by default.
 set -uo pipefail
 umask 077   # build outputs, logs and images hold the SDK token: private
 cmd=${1:?build|flash|dir}; board=${2:?k10|s3|s3-gadget|s3-video|s3n|s3-18|s3-216|s3-206|rlcd42|185b|185c|143c|143|146|lilygo175|tembed-cc1101|mosaico|mosaico-video|aipi|atk-box|atk-box2|box3|c6|c6-206|c6ble|watcher|watcher-gadget|watcher-video|sticks3|crowpanel-43|plus2|cardputer-adv|cardputer-v11|atoms3|stopwatch|stopwatch-video|triviapod|l2|xiao147|xiao-amoled-205|xiao-amoled-175|xiao-amoled-216|cores3|cores3lite|stackchan|core2|fnk0104b|jc3248w535|lcd7|lcd128|lcd349|spotpear|vn183|ai-passport|ostb-echoear-2st|echoear|esp-vocat-1.2|p4lcd35|p4lcd43|rorolee|lcd19|smartring-plus|s3lcd35|wg1200|opengnd-sku01}
@@ -221,7 +221,16 @@ if [ -n "${MUSE_POWER_TEST:-}" ]; then
     B=$B-power-test; defaults="$defaults;devices/sdkconfig.muse-$power_profile-power-test"
 fi
 if [ -n "${lambda_driver_helper:-}" ]; then
-    lambda_overlay=$(lambda_driver_phase overlay "$root" "$B" "$defaults") || exit 1
+    # board.sh owns profile selection: the base Personal Mosaico build has no
+    # profile-changing extra, only the optional -apps/-cjk/-vibe2 suffixes.
+    personal_base=1
+    if [ "$profile" != esp-mosaico ] || [ -n "${extra:-}" ]; then
+        personal_base=
+    fi
+    case "$B" in
+        *-video*|*-camera*|*-wakeword*|*-hid*|*-mirror*|*-bench*|*-power-test*) personal_base= ;;
+    esac
+    lambda_overlay=$(lambda_driver_phase overlay "$root" "$B" "$defaults" "${personal_base:-}") || exit 1
     B=${lambda_overlay%%$'\n'*} defaults=${lambda_overlay#*$'\n'}
 fi
 # In the build directory, which only you can write: a fixed name in a shared /tmp

@@ -28,13 +28,15 @@ adding long-lived tasks or heap on the board, or before accepting a flash.
 
 Mosaico uses the built-in avatar only. The avatar sync and clip playback
 options are off in the personal overlay. Base apps-enabled Personal Mosaico
-builds load the tracked apps-only `devices/sdkconfig.muse-apps-static-buffers`
-overlay (`CONFIG_MUSE_STATIC_BUFFERS_IN_PSRAM=y`); the personal overlay and
-non-base profiles leave it off, and `CONFIG_MUSE_STACKS_IN_PSRAM` is never
-enabled. The motion worker's 48 KiB `MOTION_SRAM_MIN` blocks clips after the avatar
-loads (`@avatar_motion` shows `coverage: 63`, `frames: 0`, `failed: false`
-with no log line). Static buffers raised free DMA to about 54 KiB at boot, and
-a Mosaico-specific 40 KiB floor with a pre-task guard made playback work (301
+builds load the tracked apps-only
+`devices/sdkconfig.lambda-driver-apps-static-buffers` overlay
+(`CONFIG_MUSE_STATIC_BUFFERS_IN_PSRAM=y`); the personal overlay and non-base
+profiles leave it off, and `CONFIG_MUSE_STACKS_IN_PSRAM` is never enabled
+(`docs/adr/0004-default-webassembly-apps-personal-mosaico.md`). The motion
+worker's 48 KiB `MOTION_SRAM_MIN` blocks clips after the avatar load
+(`@avatar_motion` shows `coverage: 63`, `frames: 0`, `failed: false` with no
+log line). Static buffers raised free DMA to about 54 KiB at boot, and a
+Mosaico-specific 40 KiB floor with a pre-task guard made playback work (301
 frames, no errors), but left limited internal-memory headroom and added PSRAM,
 CPU, and power costs. See
 [the avatar clip memory note](../research/mosaico-avatar-animations.md) before
@@ -42,26 +44,13 @@ re-enabling clips on this board.
 
 ## WebAssembly apps and default overlays
 
-The base Personal Mosaico build (`tools/muse/board.sh build mosaico` with no
-profile-changing extras; `MUSE_CJK=1` is allowed) enables
-`CONFIG_MUSE_WASM_APPS` by default without `MUSE_APPS=1`. The **Personal build
-module** appends the upstream `devices/sdkconfig.muse-apps` overlay and the
-apps-only `devices/sdkconfig.muse-apps-static-buffers` overlay
-(`CONFIG_MUSE_STATIC_BUFFERS_IN_PSRAM=y`, never `CONFIG_MUSE_STACKS_IN_PSRAM`)
-and keeps the existing `-lambda` build directory. Explicit `MUSE_APPS=1` is
-idempotent, adds no duplicate app overlay, and keeps its upstream `-apps` build
-directory. Non-base profiles (`mosaico-video`, `MUSE_VIDEO`, `MUSE_CAMERA`,
-`MUSE_WAKEWORD`, `MUSE_HID`, `MUSE_MIRROR`, `MUSE_BENCH`, `MUSE_POWER_TEST`)
-stay apps-off by default; explicit `MUSE_APPS=1` keeps the existing upstream
-behavior without the apps-only overlay. Apps remain off at runtime until Run
-apps is turned on in Settings or the menu. See
-`docs/adr/0004-default-webassembly-apps-personal-mosaico.md`.
-
-Both Mosaico partition tables (`partitions_mosaico.csv` and
-`partitions_mosaico_vibe2.csv`) append LittleFS `apps` (2 MiB) and `files`
-(remaining space to 16 MiB) after `mg_queue`, without moving any existing
-partition or the 6 MiB `ota_0`/`main_app` slot. Existing owner-data wipe
-already covers the `apps` and `files` labels on owner change.
+The base Personal Mosaico build enables `CONFIG_MUSE_WASM_APPS` by default
+without `MUSE_APPS=1`; non-base profiles stay apps-off unless explicitly
+requested, and `MUSE_APPS=1` remains accepted and idempotent. Apps stay off at
+runtime until Run apps is turned on in Settings or the menu. See
+`docs/adr/0004-default-webassembly-apps-personal-mosaico.md` for the overlay
+order, excluded profiles, partition layout, owner wipe and the tracked
+apps-only static-buffers overlay name.
 
 **Clean build note:** an older Personal Mosaico build directory keeps its
 generated `sdkconfig`, so `# CONFIG_MUSE_WASM_APPS is not set` and the old
@@ -75,10 +64,10 @@ Traditional Chinese and Thai at 16 and 20 px). `ota_0` is fixed at 6,291,456
 bytes and `tools/muse/board.sh build mosaico` checks the image fits. Japanese
 font support was dropped to keep room in that slot for Muse WebAssembly apps,
 which are enabled by default on the base Personal Mosaico build (see above);
-kana and common Japanese text resolve through the TC fallback, but some
-Japanese shinjitai glyphs missing from TC remain unsupported. See
-`docs/adr/0003-lambda-noto-font-set.md` for the typeface, Cantonese coverage,
-compression and Japanese-removal decisions.
+kana and common Japanese text resolve through the TC fallback. See
+`docs/adr/0003-lambda-noto-font-set.md` and
+`components/lambda_fonts/README.md` for the typeface, Cantonese coverage,
+compression and the TC fallback limitation.
 
 Before changing or flashing fonts, run the Cantonese coverage guardrail and
 the Lambda font tests:

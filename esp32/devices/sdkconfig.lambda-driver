@@ -36,8 +36,14 @@ CONFIG_LAMBDA_TTS_AZURE_VOICE="zh-HK-WanLungNeural"
 # (CONFIG_MUSE_CJK_FONT), which is not linked when this option is on.
 CONFIG_LAMBDA_FONTS_ENABLE=y
 
+# WAMR 2.4.6: on esp32s31 the Personal Mosaico overlay enables
+# CONFIG_LAMBDA_WAMR_ENABLE (the fork wrapper gated on apps); other targets
+# use the upstream component selected by idf_component.yml.
+CONFIG_LAMBDA_WAMR_ENABLE=y
+
 # Built-in avatar only. Animated avatar clips stay off here; see
 # docs/research/mosaico-avatar-animations.md for the Mosaico memory findings.
 # Base apps-enabled Mosaico builds also load devices/sdkconfig.muse-apps and
-# the apps-only devices/sdkconfig.muse-apps-static-buffers overlay through the
-# Personal build module; this overlay leaves static buffers and apps unset.
+# the apps-only devices/sdkconfig.lambda-driver-apps-static-buffers overlay
+# through the Personal build module; this overlay leaves static buffers and
+# apps unset.

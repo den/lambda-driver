@@ -15,16 +15,21 @@ the `esp-mosaico` profile) enables `CONFIG_MUSE_WASM_APPS` by default for the
 base Personal Mosaico build: no profile-changing extras (`MUSE_VIDEO`,
 `MUSE_CAMERA`, `MUSE_WAKEWORD`, `MUSE_HID`, `MUSE_MIRROR`, `MUSE_BENCH`, or
 `MUSE_POWER_TEST`; the `mosaico-video` alias is non-base too). `MUSE_CJK=1` is
-allowed and remains the normal build flag.
+allowed and remains the normal build flag. `board.sh` owns profile selection
+and passes whether the build is base to the module, so the profile-changing
+list lives with the build flags.
 
 For that base build the module appends the upstream
 `devices/sdkconfig.muse-apps` overlay and, after the personal overlay, the
-tracked apps-only `devices/sdkconfig.muse-apps-static-buffers` overlay. The
-apps-only overlay sets `CONFIG_MUSE_STATIC_BUFFERS_IN_PSRAM=y` to move the
-avatar/audio zero-initialized statics to PSRAM and leave internal DMA RAM for
-apps, audio and networking. It never sets `CONFIG_MUSE_STACKS_IN_PSRAM`, which
-crash-looped Mosaico. The personal overlay leaves both static-buffers and apps
-settings out so apps-off builds keep their existing memory behavior.
+tracked apps-only `devices/sdkconfig.lambda-driver-apps-static-buffers`
+overlay. The apps-only overlay sets `CONFIG_MUSE_STATIC_BUFFERS_IN_PSRAM=y` to
+move the avatar/audio zero-initialized statics to PSRAM and leave internal DMA
+RAM for apps, audio and networking. It never sets
+`CONFIG_MUSE_STACKS_IN_PSRAM`, which crash-looped Mosaico. The personal
+overlay leaves both static-buffers and apps settings out so apps-off builds
+keep their existing memory behavior. The personal overlay also enables
+`CONFIG_LAMBDA_WAMR_ENABLE=y`; its Kconfig dependency selects the S31 WAMR
+2.4.6 fetch-and-patch wrapper only when apps are on.
 
 Overlay order is board overlays, upstream apps overlay, personal overlay,
 apps-only static-buffers overlay, SDK token, **Personal sdkconfig fragment**,
@@ -39,6 +44,28 @@ existing upstream behavior without the Mosaico apps-only overlay.
 
 Apps stay off at runtime until the owner turns on Run apps in Settings or the
 menu, matching upstream behavior.
+
+## Considered Options
+
+- **Keep apps opt-in behind `MUSE_APPS=1`.** Rejected: the base Personal
+  Mosaico build is the product profile that should ship Muse apps without a
+  remembered build flag, while the flag stays supported for idempotence and
+  other boards.
+- **Enable apps by default on every Mosaico profile.** Rejected: video,
+  camera, wake-word, HID, mirror, bench and power-test profiles have their own
+  memory and flash budgets and stay apps-off unless explicitly requested.
+- **Enable static buffers globally in Kconfig or the personal overlay.**
+  Rejected: apps-off and non-base builds must keep their existing memory
+  behavior, and moving stacks to PSRAM crash-looped Mosaico. The apps-only
+  tracked overlay scopes the change to the base apps-enabled build.
+- **Resize the partitions, move `mg_queue`, or grow the 6 MiB app slot.**
+  Rejected: Vibe Mode depends on the retained partition offsets and the
+  existing app slot. Dropping the Japanese font set freed enough space to
+  append `apps` and `files` without moving anything else.
+- **Keep WAMR 2.4.5 or vendor a fork for the S31.** Rejected: 2.4.5 lacks
+  `esp32s31` support in its manifest and the S31 FPU ABI fix, while a vendored
+  copy or maintained fork is out of scope. The fork fetches 2.4.6 by official
+  URL, verifies its SHA-256 and applies a small checked-in patch.
 
 ## Partitions and owner data
 
@@ -77,4 +104,4 @@ are not recorded in `.lambda_driver_personal_symbols`.
   remains forbidden by the Mosaico guard.
 - Host tests cover build selection/order/idempotence/exclusions, the apps-only
   overlay contents, both partition tables and owner-data wipe labels, and the
-  documentation clean-build note.
+  ADR's clean-build note.

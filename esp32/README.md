@@ -477,7 +477,7 @@ board tells Muse after it crashed, and how to turn that off.
 To let Muse run a small app of its own on a board's screen, build it with
 `MUSE_APPS=1 tools/muse/board.sh build <board>` (the base Personal Mosaico build
 enables WebAssembly apps by default without `MUSE_APPS=1`; see
-[the Mosaico setup](devices/README.md#espressif-esp-mosaico-experimental)): Muse writes a
+[ADR 0004](../docs/adr/0004-default-webassembly-apps-personal-mosaico.md)): Muse writes a
 WebAssembly app on its VM, and the board's `app.run` command loads it and runs
 it in place of the face, with LVGL widgets, the buttons and touch, the chat
 and the board's sensors (apps API 1.3, [`components/muse_apps/sdk/api/`](components/muse_apps/sdk/api/README.md),

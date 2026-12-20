@@ -12,11 +12,12 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-# Apps-only static-buffers overlay for the base Personal Mosaico build, loaded
-# by tools/muse/lambda_driver.sh after the upstream apps overlay and the
-# personal overlay. It is not loaded for non-base Mosaico profiles or other
-# boards; apps-off personal builds keep CONFIG_MUSE_STATIC_BUFFERS_IN_PSRAM
-# off. See docs/adr/0004-default-webassembly-apps-personal-mosaico.md.
+# Apps-only static-buffers overlay for the base Personal Mosaico build, owned
+# by the Personal build module (tools/muse/lambda_driver.sh) and loaded after
+# the upstream apps overlay and the personal overlay. It is not loaded for
+# non-base Mosaico profiles or other boards; apps-off personal builds keep
+# CONFIG_MUSE_STATIC_BUFFERS_IN_PSRAM off.
+# See docs/adr/0004-default-webassembly-apps-personal-mosaico.md.
 #
 # Move the avatar/audio zero-initialized statics (about 17 KB) to PSRAM so
 # internal DMA RAM stays available for audio, Wi-Fi/TLS and the Muse session in

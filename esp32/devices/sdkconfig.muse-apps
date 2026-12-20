@@ -14,8 +14,8 @@
 
 # WebAssembly apps (app.run), for any board with the full UI and PSRAM. The
 # Personal build module loads this automatically on the base Personal Mosaico
-# build (with devices/sdkconfig.muse-apps-static-buffers); other boards and
-# Mosaico profile variants use:
+# build (with devices/sdkconfig.lambda-driver-apps-static-buffers); other
+# boards and Mosaico profile variants use:
 #   MUSE_APPS=1 tools/muse/board.sh build|flash <board>
 CONFIG_MUSE_WASM_APPS=y
 

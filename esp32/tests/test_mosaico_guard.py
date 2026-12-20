@@ -70,7 +70,7 @@ def parse_partition_table(path: Path):
 class MosaicoMemoryGuard(unittest.TestCase):
     def test_mosaico_overlays_do_not_force_global_psram_stacks(self) -> None:
         paths = sorted(ROOT.glob("devices/sdkconfig*esp-mosaico*"))
-        for name in ("sdkconfig.lambda-driver", "sdkconfig.muse-apps-static-buffers"):
+        for name in ("sdkconfig.lambda-driver", "sdkconfig.lambda-driver-apps-static-buffers"):
             path = ROOT / "devices" / name
             if path.is_file():
                 paths.append(path)
@@ -85,8 +85,9 @@ class MosaicoMemoryGuard(unittest.TestCase):
                     )
 
     def test_apps_only_static_buffers_overlay_sets_only_static_buffers(self) -> None:
-        path = ROOT / "devices" / "sdkconfig.muse-apps-static-buffers"
+        path = ROOT / "devices" / "sdkconfig.lambda-driver-apps-static-buffers"
         self.assertTrue(path.is_file(), path)
+        self.assertFalse((ROOT / "devices" / "sdkconfig.muse-apps-static-buffers").exists())
         settings = {}
         for raw in path.read_text(encoding="utf-8").splitlines():
             line = raw.strip()
@@ -112,43 +113,41 @@ class MosaicoMemoryGuard(unittest.TestCase):
                 app = [row for row in rows if row[0] in ("ota_0", "main_app")][0]
                 self.assertEqual(app[3], "0x600000")
 
-    def test_docs_record_default_apps_partitions_and_clean_build_note(self) -> None:
+    def test_adr_0004_records_the_default_apps_decision_and_docs_link_it(self) -> None:
         adr = ROOT.parent / "docs" / "adr" / "0004-default-webassembly-apps-personal-mosaico.md"
         self.assertTrue(adr.is_file(), adr)
-        full_docs = {
-            "ADR 0004": adr,
+        text = adr.read_text(encoding="utf-8")
+        for heading in (
+            "## Decision",
+            "## Considered Options",
+            "## Partitions and owner data",
+            "## Clean build note",
+            "## Consequences",
+        ):
+            self.assertIn(heading, text)
+        # Technical configuration facts remain in the canonical ADR.
+        for token in (
+            "MUSE_APPS=1",
+            "CONFIG_MUSE_WASM_APPS",
+            "CONFIG_MUSE_STATIC_BUFFERS_IN_PSRAM",
+            "CONFIG_MUSE_STACKS_IN_PSRAM",
+            "sdkconfig",
+            "apps",
+            "files",
+            "idempotent",
+            "non-base",
+        ):
+            self.assertIn(token, text)
+        linking_docs = {
             "Mosaico notes": ROOT.parent / "docs" / "agents" / "mosaico-notes.md",
             "device guide": ROOT / "devices" / "README.md",
+            "ESP32 instructions": ROOT / "AGENTS.md",
             "apps component instructions": ROOT / "components" / "muse_apps" / "AGENTS.md",
         }
-        for name, path in full_docs.items():
+        for name, path in linking_docs.items():
             with self.subTest(name):
-                text = " ".join(path.read_text(encoding="utf-8").split())
-                self.assertIn("MUSE_APPS=1", text)
-                self.assertIn("Personal Mosaico", text)
-                self.assertIn("sdkconfig", text)
-                self.assertIn("CONFIG_MUSE_WASM_APPS", text)
-                self.assertIn("CONFIG_MUSE_STATIC_BUFFERS_IN_PSRAM", text)
-        for name in ("ADR 0004", "Mosaico notes", "device guide"):
-            text = " ".join(full_docs[name].read_text(encoding="utf-8").split())
-            self.assertIn("apps-only", text.lower())
-            self.assertIn("clean", text.lower())
-            self.assertIn("apps", text)
-            self.assertIn("files", text)
-        for name, path in {
-            "apps SDK README": ROOT / "components" / "muse_apps" / "sdk" / "README.md",
-            "ESP32 README": ROOT / "README.md",
-            "ESP32 instructions": ROOT / "AGENTS.md",
-        }.items():
-            with self.subTest(name):
-                text = " ".join(path.read_text(encoding="utf-8").split())
-                self.assertIn("Personal Mosaico", text)
-                self.assertIn("by default", text)
-                self.assertIn("MUSE_APPS=1", text)
-        adr_text = adr.read_text(encoding="utf-8")
-        self.assertIn("non-base", adr_text.lower())
-        self.assertIn("idempotent", adr_text.lower())
-        self.assertIn("CONFIG_MUSE_STACKS_IN_PSRAM", adr_text)
+                self.assertIn("0004-default-webassembly-apps-personal-mosaico.md",
+                              path.read_text(encoding="utf-8"), f"{name} must link ADR 0004")
 
 
 def fake_status_device(**overrides):

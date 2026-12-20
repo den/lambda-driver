@@ -937,21 +937,16 @@ edge (`no_ring`): the panel is square.
   Muse never writes that slot, so `board.sh` checks the app against `ota_0`
   of the table the build used itself and stops only if it doesn't fit there.
 - **WebAssembly apps:** the base Personal Mosaico build enables
-  `CONFIG_MUSE_WASM_APPS` by default without `MUSE_APPS=1` (`tools/muse/board.sh
-  build|flash mosaico` with no profile-changing extras; `MUSE_CJK=1` is
-  allowed). The Personal build module loads `devices/sdkconfig.muse-apps` and
-  the tracked apps-only `devices/sdkconfig.muse-apps-static-buffers` overlay
-  (`CONFIG_MUSE_STATIC_BUFFERS_IN_PSRAM=y`, never
-  `CONFIG_MUSE_STACKS_IN_PSRAM`), keeping the existing `-lambda` build
-  directory. Explicit `MUSE_APPS=1` is idempotent and keeps its upstream
-  `-apps` directory; non-base profiles (`mosaico-video`, `MUSE_VIDEO`,
-  `MUSE_CAMERA`, `MUSE_WAKEWORD`, `MUSE_HID`, `MUSE_MIRROR`, `MUSE_BENCH`,
-  `MUSE_POWER_TEST`) stay apps-off by default and get no apps-only overlay.
-  Apps remain off at runtime until Run apps is turned on in Settings or the
-  menu. An older `build-muse-esp-mosaico-…-lambda/` directory keeps a generated
-  `sdkconfig` with apps off: delete that `sdkconfig` (or the build directory)
-  once before rebuilding so the new defaults apply. See
-  [`docs/adr/0004-default-webassembly-apps-personal-mosaico.md`](../docs/adr/0004-default-webassembly-apps-personal-mosaico.md).
+  `CONFIG_MUSE_WASM_APPS` by default without `MUSE_APPS=1`; non-base profiles
+  stay apps-off unless explicitly requested, and `MUSE_APPS=1` remains
+  idempotent with its `-apps` build directory. Apps stay off at runtime until
+  Run apps is turned on in Settings or the menu. The Personal build module
+  owns the apps overlay and its apps-only static-buffers overlay, excludes
+  `CONFIG_MUSE_STACKS_IN_PSRAM`, and keeps the existing `-lambda` directory.
+  See
+  [`docs/adr/0004-default-webassembly-apps-personal-mosaico.md`](../docs/adr/0004-default-webassembly-apps-personal-mosaico.md)
+  for overlay order, profile exclusions, partitions and the clean-build note
+  for an older generated `sdkconfig`.
 - **Install:** `tools/muse/board.sh build mosaico` also makes an ESP-Iris
   System Update bundle, and `tools/muse/board.sh flash mosaico` installs it
   with Espressif's `mosaico.py iris system-update` (from the esp-mosaico-vibe
@@ -1165,7 +1160,7 @@ board's overlays, in order:
 | Waveshare S3 1.43 | `esp32s3` | [`devices/sdkconfig.muse`](sdkconfig.muse), [`devices/sdkconfig.muse-waveshare-s3-143`](sdkconfig.muse-waveshare-s3-143) | `tools/muse/board.sh build 143` |
 | LilyGO 1.75 AMOLED | `esp32s3` | [`devices/sdkconfig.muse`](sdkconfig.muse), [`devices/sdkconfig.muse-lilygo-s3-amoled-175`](sdkconfig.muse-lilygo-s3-amoled-175) | `tools/muse/board.sh build lilygo175` |
 | LilyGO T-Embed CC1101 | `esp32s3` | [`devices/sdkconfig.muse`](sdkconfig.muse), [`devices/sdkconfig.muse-lilygo-t-embed-cc1101`](sdkconfig.muse-lilygo-t-embed-cc1101) | `tools/muse/board.sh build tembed-cc1101` |
-| Espressif ESP-Mosaico (experimental) | `esp32s31` | [`devices/sdkconfig.muse`](sdkconfig.muse), [`devices/sdkconfig.muse-esp-mosaico`](sdkconfig.muse-esp-mosaico), [`devices/sdkconfig.muse-esp-mosaico-iris`](sdkconfig.muse-esp-mosaico-iris); base Personal build also loads [`devices/sdkconfig.muse-apps`](sdkconfig.muse-apps) and [`devices/sdkconfig.muse-apps-static-buffers`](sdkconfig.muse-apps-static-buffers); video adds [`devices/sdkconfig.muse-video`](sdkconfig.muse-video), the camera [`devices/sdkconfig.muse-esp-mosaico-camera`](sdkconfig.muse-esp-mosaico-camera) | `tools/muse/board.sh build mosaico`; video: `MUSE_VIDEO=1 tools/muse/board.sh build mosaico`; camera: `MUSE_CAMERA=1 tools/muse/board.sh build mosaico` |
+| Espressif ESP-Mosaico (experimental) | `esp32s31` | [`devices/sdkconfig.muse`](sdkconfig.muse), [`devices/sdkconfig.muse-esp-mosaico`](sdkconfig.muse-esp-mosaico), [`devices/sdkconfig.muse-esp-mosaico-iris`](sdkconfig.muse-esp-mosaico-iris); base Personal build also loads [`devices/sdkconfig.muse-apps`](sdkconfig.muse-apps) and [`devices/sdkconfig.lambda-driver-apps-static-buffers`](sdkconfig.lambda-driver-apps-static-buffers); video adds [`devices/sdkconfig.muse-video`](sdkconfig.muse-video), the camera [`devices/sdkconfig.muse-esp-mosaico-camera`](sdkconfig.muse-esp-mosaico-camera) | `tools/muse/board.sh build mosaico`; video: `MUSE_VIDEO=1 tools/muse/board.sh build mosaico`; camera: `MUSE_CAMERA=1 tools/muse/board.sh build mosaico` |
 | Waveshare S3 2.06 | `esp32s3` | [`devices/sdkconfig.muse`](sdkconfig.muse), [`devices/sdkconfig.muse-waveshare-s3-206`](sdkconfig.muse-waveshare-s3-206) | `tools/muse/board.sh build s3-206` |
 | Waveshare S3 1.43C | `esp32s3` | [`devices/sdkconfig.muse`](sdkconfig.muse), [`devices/sdkconfig.muse-waveshare-s3-143c`](sdkconfig.muse-waveshare-s3-143c) | `tools/muse/board.sh build 143c` |
 | OSTB EchoEar-2ST (experimental) | `esp32s3` | [`devices/sdkconfig.muse`](sdkconfig.muse), [`devices/sdkconfig.muse-ostb-echoear-2st`](sdkconfig.muse-ostb-echoear-2st) | `tools/muse/board.sh build ostb-echoear-2st` |
@@ -1261,14 +1256,14 @@ On the fork's Personal Mosaico build,
 `CONFIG_LAMBDA_FONTS_ENABLE`: the `components/lambda_fonts/` Noto Sans Medium
 set supplies Latin, Traditional Chinese and Thai at 16 and 20 px, and the old
 Unifont/Noto Sans SC CJK fonts are not linked even when `MUSE_CJK=1` adds
-`sdkconfig.muse-cjk`. Japanese fonts are not included: kana and common
-Japanese text resolve through the TC fallback, but some Japanese shinjitai
-glyphs are unsupported (see the component README). A build without Lambda
+`sdkconfig.muse-cjk`. Japanese fonts were dropped to keep room in the 6 MiB
+app slot for the default apps build; kana and Japanese text resolve through
+Traditional Chinese, with the shinjitai limitation documented in
+[the component README](components/lambda_fonts/README.md) and
+[ADR 0003](../docs/adr/0003-lambda-noto-font-set.md). A build without Lambda
 fonts keeps the Unifont behavior above unchanged. The base Personal Mosaico
-build also enables WebAssembly apps and the apps-only static-buffers overlay by
-default; older `build-muse-esp-mosaico-…-lambda/` directories need their
-generated `sdkconfig` deleted once before rebuilding (see the Mosaico section
-above and [`docs/adr/0004-default-webassembly-apps-personal-mosaico.md`](../docs/adr/0004-default-webassembly-apps-personal-mosaico.md)).
+build also enables WebAssembly apps by default; see the Mosaico section above
+and [`docs/adr/0004-default-webassembly-apps-personal-mosaico.md`](../docs/adr/0004-default-webassembly-apps-personal-mosaico.md).
 
 ## Waveshare ESP32-S3-Touch-AMOLED-1.75C motion controls
 
