@@ -1,7 +1,11 @@
 # Mosaico notes
 
 Fork-specific ESP-Mosaico (ESP32-S31, Vibe Mode 0.5.1) gotchas. Read this before
-adding long-lived tasks or heap on the board, or before accepting a flash.
+adding long-lived tasks or heap on the board, before changing its build config,
+overlays, partitions, fonts or apps, or before accepting a flash.
+
+Mosaico builds and flashes take several minutes; run them as long-running/background
+commands without a short timeout.
 
 ## Internal RAM and task stacks
 
@@ -51,6 +55,13 @@ runtime until Run apps is turned on in Settings or the menu. See
 `docs/adr/0004-default-webassembly-apps-personal-mosaico.md` for the overlay
 order, excluded profiles, partition layout, owner wipe and the tracked
 apps-only static-buffers overlay name.
+
+On ESP32-S31, WAMR 2.4.6 is fetched from the official archive and patched for
+the S31 target and FPU ABI at build time by `components/lambda_wamr`
+(`CONFIG_LAMBDA_WAMR_ENABLE`, enabled by the Personal Mosaico overlay); other
+targets use the upstream git dependency. See
+`esp32/components/lambda_wamr/README.md` for the pin and the upstream-sync
+retirement checklist.
 
 **Clean build note:** an older Personal Mosaico build directory keeps its
 generated `sdkconfig`, so `# CONFIG_MUSE_WASM_APPS is not set` and the old
