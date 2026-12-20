@@ -105,7 +105,11 @@ module files at configure time: after adding one, run
 `idf.py -B <dir> reconfigure`.
 
 WAMR and the component's own cJSON dependency are keyed on `MUSE_APPS_WAMR`,
-defined on every target as `MUSE_BOARD_ID` is. A build without apps must keep
+defined on every target as `MUSE_BOARD_ID` is. On `esp32s31` the fork-owned
+`components/lambda_wamr` component fetches and patches upstream WAMR 2.4.6 at
+build time; other targets use the upstream git dependency from
+`idf_component.yml`. Its [README](../lambda_wamr/README.md) records the
+archive pin and the upstream-sync retirement checklist. A build without apps must keep
 the loaded-section sizes it had before: compare against main. Everything
 else apps need is gated by `CONFIG_CAPABILITIES_REGISTRY` or
 `CONFIG_MUSE_APP_VIEW`, selected by the apps option. Keep new hooks outside
@@ -366,7 +370,10 @@ memory placement and the budget, capability descriptors,
 chat parsing/storage, catalog/files (with sanitizers) and guide freshness.
 Check skipped tests: app compilation is skipped without a WASM compiler.
 
-Build the affected apps firmware and a no-apps image; keep the latter's
+The WAMR 2.4.6 wrapper pin, S31 patch, dependency selection, Kconfig mirror
+and upstream-sync retirement guard are covered by `tests.test_lambda_wamr`
+(with `tests.host_wamr` fetching the pinned archive). Build the affected apps
+firmware and a no-apps image; keep the latter's
 loaded-section sizes identical to the baseline. Clear `managed_components/`
 and `dependencies.lock` between board configurations. If flashed, verify
 boot reaches `Muse Gadget starting` with no panic or reboot loop. Keep

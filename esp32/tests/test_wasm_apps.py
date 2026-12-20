@@ -102,11 +102,12 @@ class WasmAppsTest(unittest.TestCase):
 
     def test_component_is_optional(self):
         manifest = read("components/muse_apps/idf_component.yml")
-        # WAMR 2.4.5 or later: earlier fast-interpreter loaders overflow
+        # WAMR 2.4.6 or later: earlier fast-interpreter loaders overflow
         # (CVE-2026-54912, CVE-2025-64713).
         wamr = block(manifest, "  wasm-micro-runtime:", "rules:")
         self.assertIn("git: https://github.com/bytecodealliance/wasm-micro-runtime.git", wamr)
-        self.assertIn("version: 25bd7eb63e828e4bd242cc9b38d260b4b31c6605", wamr)
+        self.assertIn("version: 0fa421193212b3fb45c7f59ec53662cc2851fcc7", wamr)
+        self.assertIn("# WAMR-2.4.6", wamr)
         self.assertNotIn("espressif/wasm-micro-runtime", manifest)
 
     def test_apps_are_installed_on_the_gadget(self):

@@ -1,0 +1,30 @@
+--- a/idf_component.yml
++++ b/idf_component.yml
+@@ -13,5 +13,6 @@
+   - esp32c6
+   - esp32p4
+   - esp32c5
++  - esp32s31
+ examples:
+   - path: product-mini/platforms/esp-idf
+\ No newline at end of file
+--- a/build-scripts/esp-idf/wamr/CMakeLists.txt
++++ b/build-scripts/esp-idf/wamr/CMakeLists.txt
+@@ -5,7 +5,7 @@
+ if (NOT CMAKE_BUILD_EARLY_EXPANSION)
+
+   if (CONFIG_IDF_TARGET_ARCH_RISCV)
+-    if (CONFIG_IDF_TARGET_ESP32P4)
++    if (CONFIG_SOC_CPU_HAS_FPU)
+       set (WAMR_BUILD_TARGET "RISCV32_ILP32F")
+     else ()
+       set (WAMR_BUILD_TARGET "RISCV32_ILP32")
+@@ -93,7 +93,7 @@
+ target_compile_options(${COMPONENT_LIB} PRIVATE "-Wno-format")
+
+ if (CONFIG_IDF_TARGET_ARCH_RISCV)
+-  if (CONFIG_IDF_TARGET_ESP32P4)
++  if (CONFIG_SOC_CPU_HAS_FPU)
+     target_compile_definitions(${COMPONENT_LIB} PUBLIC -DBUILD_TARGET_RISCV32_ILP32F=1)
+   else ()
+     target_compile_definitions(${COMPONENT_LIB} PUBLIC -DBUILD_TARGET_RISCV32_ILP32=1)

@@ -3604,6 +3604,12 @@ boards with the full LVGL UI and PSRAM using
 (`CONFIG_MUSE_WASM_APPS`, overlay `devices/sdkconfig.muse-apps`). On the
 gadget they stay off until the person turns on Run apps in Settings.
 
+On the ESP32-S31, WAMR 2.4.6 is fetched from the official archive and patched
+for the S31 target and FPU ABI at build time by `components/lambda_wamr`;
+other targets use the upstream git dependency. See
+[its README](components/lambda_wamr/README.md) for the pin and the
+upstream-sync retirement checklist.
+
 Before changing or testing apps or their integration hooks, read
 [the component instructions](components/muse_apps/AGENTS.md). They cover
 the API, runtime, memory, capabilities, storage, input and focused tests.
