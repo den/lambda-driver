@@ -202,6 +202,53 @@ static void count_draw(lv_event_t *e)
     s_drawn++;
 }
 
+static void check_app_fonts(void)
+{
+    const lv_font_t *chain16 = lambda_fonts_script_chain("你好", 16);
+    const lv_font_t *chain20 = lambda_fonts_script_chain("你好", 20);
+    assert(chain16 && chain20 && chain16 != chain20);
+
+    const struct {
+        int32_t id;
+        const lv_font_t *primary;
+        const lv_font_t *chain;
+    } CASES[] = {
+        { GADGET_FONT_14, &lv_font_montserrat_14, chain16 },
+#if LV_FONT_MONTSERRAT_16
+        { GADGET_FONT_16, &lv_font_montserrat_16, chain16 },
+#endif
+#if LV_FONT_MONTSERRAT_20
+        { GADGET_FONT_20, &lv_font_montserrat_20, chain20 },
+#endif
+#if LV_FONT_MONTSERRAT_28
+        { GADGET_FONT_28, &lv_font_montserrat_28, chain20 },
+#endif
+    };
+    for (size_t i = 0; i < sizeof(CASES) / sizeof(CASES[0]); i++) {
+        const lv_font_t *f = muse_apps_ui_font(CASES[i].id);
+        assert(f && f != CASES[i].primary);
+        assert(f->line_height == lv_font_get_line_height(CASES[i].primary));
+        assert(f->base_line == CASES[i].primary->base_line);
+        assert(f->fallback == CASES[i].chain);
+        assert(muse_apps_ui_font(CASES[i].id) == f);
+        assert(font_id(f) == CASES[i].id);
+
+        lv_font_glyph_dsc_t g;
+        assert(lv_font_get_glyph_dsc(f, &g, 0x4F60, 0));   /* 你 */
+        assert(!g.is_placeholder && g.resolved_font == CASES[i].chain);
+        assert(lv_font_get_glyph_dsc(f, &g, 0x0E2A, 0));   /* ส */
+        assert(!g.is_placeholder && g.resolved_font == CASES[i].chain->fallback);
+    }
+
+    const lv_font_t *def = muse_apps_ui_font(GADGET_FONT_DEFAULT);
+    assert(def == muse_apps_ui_font(GADGET_FONT_14));
+    assert(def == lv_obj_get_style_text_font(s_root, LV_PART_MAIN));
+    assert(font_id(def) == GADGET_FONT_14);
+#if LV_FONT_MONTSERRAT_48
+    assert(muse_apps_ui_font(GADGET_FONT_48) == &lv_font_montserrat_48);
+#endif
+}
+
 int main(void)
 {
     static uint8_t buf[320 * 24 * 2];
@@ -217,6 +264,7 @@ int main(void)
     lv_obj_remove_flag(s_root, LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_GESTURE_BUBBLE | LV_OBJ_FLAG_SCROLL_CHAIN);
     lv_obj_add_flag(s_root, LV_OBJ_FLAG_CLICKABLE);
     muse_apps_ui_start();
+    check_app_fonts();
     const size_t base = s_charged;
 
     /* A text area set to text that ends in a cut-off character: the byte that isn't a whole character

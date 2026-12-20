@@ -374,8 +374,8 @@ python3 -m unittest tests.test_wasm_apps tests.test_app_api \
 
 `muse_apps_lvgl.c` runs against real LVGL in the simulator's
 `muse_apps_lvgl` ctest (`simulator/tests/apps_lvgl_harness.c`), and
-`muse_apps_ui.c` with `muse_apps_text.c` in its `muse_apps_ui_text` ctest
-(`simulator/tests/apps_ui_text_harness.c`).
+`muse_apps_ui.c` with `muse_apps_text.c` and the real Lambda fonts in its
+`muse_apps_ui_text` ctest (`simulator/tests/apps_ui_text_harness.c`).
 `tests.test_apps_lvgl` needs the pinned LVGL: a configured Muse build's
 `managed_components/lvgl__lvgl`, or `GADGET_LVGL`.
 

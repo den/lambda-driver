@@ -596,17 +596,27 @@ if(BUILD_TESTING AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_simulator.py
         target_compile_options(muse_apps_lvgl_test PRIVATE -fsanitize=address,undefined -fno-omit-frame-pointer)
         target_link_options(muse_apps_lvgl_test PRIVATE -fsanitize=address,undefined -fno-omit-frame-pointer)
     endif()
-    # ui_* text (components/muse_apps/muse_apps_ui.c) against this LVGL: whole
-    # UTF-8 characters, and what LVGL keeps charged to the app's budget.
+    # ui_* text and app UI font selection (components/muse_apps/muse_apps_ui.c)
+    # against this LVGL with the real Lambda fonts: whole UTF-8 characters,
+    # what LVGL keeps charged to the app's budget, and the per-id wrapper
+    # chains and stable font-id mapping.
     add_executable(muse_apps_ui_text_test tests/apps_ui_text_harness.c
-        "${MUSE_COMPONENT_DIR}/../muse_apps/muse_apps_text.c")
+        "${MUSE_COMPONENT_DIR}/../muse_apps/muse_apps_text.c"
+        "${MUSE_LAMBDA_FONTS_DIR}/lambda_fonts.c"
+        "${MUSE_LAMBDA_FONTS_DIR}/fonts/lambda_font_latin_16.c"
+        "${MUSE_LAMBDA_FONTS_DIR}/fonts/lambda_font_latin_20.c"
+        "${MUSE_LAMBDA_FONTS_DIR}/fonts/lambda_font_tc_16.c"
+        "${MUSE_LAMBDA_FONTS_DIR}/fonts/lambda_font_tc_20.c"
+        "${MUSE_LAMBDA_FONTS_DIR}/fonts/lambda_font_thai_16.c"
+        "${MUSE_LAMBDA_FONTS_DIR}/fonts/lambda_font_thai_20.c")
     target_include_directories(muse_apps_ui_text_test BEFORE PRIVATE tests/apps_ui_fakes tests/apps_lvgl_fakes)
     target_include_directories(muse_apps_ui_text_test PRIVATE
         "${CMAKE_CURRENT_SOURCE_DIR}/compat"
         "${MUSE_COMPONENT_DIR}"
         "${MUSE_COMPONENT_DIR}/../muse_apps"
         "${MUSE_COMPONENT_DIR}/../capabilities_registry/include"
-        "${MUSE_COMPONENT_DIR}/../lambda_fonts")
+        "${MUSE_LAMBDA_FONTS_DIR}")
+    target_compile_definitions(muse_apps_ui_text_test PRIVATE CONFIG_LAMBDA_FONTS_ENABLE=1)
     target_link_libraries(muse_apps_ui_text_test PRIVATE ${MUSE_SIM_LVGL_TARGET} ${MUSE_SIM_SDL_TARGET}
                           Threads::Threads m)
     # The simulator's LVGL has no PNG or JPEG decoder: muse_apps_ui.c's decode leaves its inputs unused.
