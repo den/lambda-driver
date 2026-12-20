@@ -37,6 +37,26 @@ CPU, and power costs. See
 [the avatar clip memory note](../research/mosaico-avatar-animations.md) before
 re-enabling clips on this board.
 
+## Fonts and the 6 MB image slot
+
+The Personal Mosaico image uses the opt-in Lambda Noto font set. `ota_0` is
+fixed at 6,291,456 bytes and `tools/muse/board.sh build mosaico` checks the
+image fits. See `docs/adr/0003-lambda-noto-font-set.md` for the typeface,
+Cantonese coverage, compression and Japanese trimming decisions.
+
+Before changing or flashing fonts, run the Cantonese coverage guardrail and
+the Lambda font tests:
+
+```sh
+cd esp32
+python3 -m unittest tests.test_lambda_fonts_coverage tests.test_lambda_fonts_source
+```
+
+The common Cantonese fixture is `esp32/tests/vectors/cantonese_common.txt`;
+Big5 common-use alone misses everyday Cantonese characters. The TC fonts are
+LVGL-compressed, so changing them requires `LV_USE_FONT_COMPRESSED` and the
+compressed-glyph path in the live-call subtitle compositor.
+
 ## Post-flash smoke check
 
 From the repo root or `esp32/`:

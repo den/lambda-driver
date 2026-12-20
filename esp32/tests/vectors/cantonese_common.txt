@@ -1,0 +1,5 @@
+# Common Cantonese characters expected in Traditional Chinese reply text.
+# The TC charset and both generated TC fonts must cover every character here.
+佢哋話攞嘢畀我啱唔啱嗌埋你去揸車真係好攰
+嘅咗喺唔啲咁哋嗰咩咪冇嚟嘢諗啫㗎俾搵掂嚿啩冚煲噏黐嘥
+誒吖𠻺吓畀嘞搵嗱吔舖揸偈黐唓嗌嘥𠿪冚煲噏笪咓嗮㗳喐掟揈
