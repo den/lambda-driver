@@ -31,6 +31,9 @@
 static bool s_in_call;
 bool muse_voice_in_call(void) { return s_in_call; }
 bool muse_voice_reply_waiting(void) { return false; }
+static bool s_sound_playing;   /* sound=true: Muse's sound.play clip plays */
+bool muse_voice_sound_playing(void) { return s_sound_playing; }
+void sim_services_set_sound(bool on) { s_sound_playing = on; }
 muse_voice_view_t muse_voice_call_view(void) { return s_in_call ? MUSE_VOICE_VIEW_SPEAKING : MUSE_VOICE_VIEW_NONE; }
 
 #define SIM_DEFAULT_NAME "MuseGadget-SIM001"
@@ -144,10 +147,26 @@ void sim_services_set_link_state(muse_link_state_t state)
 
 void muse_link_set_prompt_ui(void) {}
 
+/* muse_input.c's read as a showing arms: no keys here, only the UI's touch read (muse_input_set_arm_touch_read). */
+static bool (*s_arm_touch_read)(void);
+
+void muse_input_set_arm_touch_read(bool (*read)(void))
+{
+    s_arm_touch_read = read;
+}
+
+void muse_input_prompt_armed(void)
+{
+    if (s_arm_touch_read) {
+        (void)s_arm_touch_read();
+    }
+}
+
 void muse_link_prompt_shown(void)
 {
     if (s_link == MUSE_LINK_CONFIRM && !s_prompt_armed) {
         s_prompt_seq++;
+        muse_input_prompt_armed();   /* read under the new showing before it takes a press */
         s_prompt_armed = true;
     }
 }
@@ -155,6 +174,19 @@ void muse_link_prompt_shown(void)
 void muse_link_prompt_hidden(void)
 {
     s_prompt_armed = false;
+}
+
+uint32_t muse_link_showing_new(void)
+{
+    s_prompt_armed = false;   /* another prompt has the screen */
+    ++s_prompt_seq;
+    muse_input_prompt_armed();
+    return s_prompt_seq;
+}
+
+bool muse_link_prompt_current(void)
+{
+    return s_prompt_armed;
 }
 
 uint32_t muse_link_prompt_seq(void)
@@ -310,6 +342,17 @@ void muse_input_touch_talk(bool pressed)
 bool sim_services_touch_talk(void)
 {
     return s_touch_talk;
+}
+
+/* The simulator has no touch reads of its own: a scripted tap was seen up as it went down. */
+uint32_t muse_input_touch_press_seq(void)
+{
+    return muse_link_prompt_seq();
+}
+
+uint32_t muse_input_touch_now(void)
+{
+    return muse_link_prompt_seq();
 }
 
 /* No voice task here: its answer to a tap on the hold region. */
