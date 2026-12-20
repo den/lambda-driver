@@ -24,7 +24,9 @@
 #   VERIFY_REPO     the git checkout to make the worktree from (default: this script's repo)
 #   VERIFY_SCRATCH  where the worktree goes (default $TMPDIR, else /tmp)
 #   VERIFY_PY       the Python (default: the active virtualenv's, else python3)
-#   IDF_EXPORT      ESP-IDF v6.0.3's export.sh (default $IDF_PATH/export.sh)
+#   IDF_EXPORT      ESP-IDF export.sh (v6.0.3 upstream; this fork's pinned
+#                   ESP-Mosaico checkout is $HOME/.espressif/esp-idf-s31/export.sh;
+#                   default $IDF_PATH/export.sh)
 # The commit (HEAD, a branch, a short sha) is resolved to its sha first: the worktree goes in a
 # new private directory under $VERIFY_SCRATCH for each run (mktemp -d, verify-<sha12>.XXXXXX,
 # removed when the run ends, however it ends) and the logs in another, so runs from other
@@ -43,7 +45,7 @@ PY=${VERIFY_PY:-${VIRTUAL_ENV:+$VIRTUAL_ENV/bin/python}}
 [ -n "$PY" ] && [ -x "$PY" ] || PY=$(command -v python3)
 IDF_EXPORT=${IDF_EXPORT:-${IDF_PATH:+$IDF_PATH/export.sh}}
 [ -n "$IDF_EXPORT" ] && [ -f "$IDF_EXPORT" ] \
-  || { echo "verify_commit: set IDF_EXPORT (or IDF_PATH) to ESP-IDF v6.0.3's export.sh"; exit 1; }
+  || { echo "verify_commit: set IDF_EXPORT (or IDF_PATH) to an ESP-IDF export.sh (this fork: \$HOME/.espressif/esp-idf-s31/export.sh)"; exit 1; }
 TIMEOUT=$(command -v timeout || command -v gtimeout || true)
 PARENT=$(mktemp -d "$SCRATCH/verify-$SHA.XXXXXX") || exit 1
 W=$PARENT/worktree

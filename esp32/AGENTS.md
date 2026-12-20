@@ -4338,8 +4338,10 @@ mirror viewer's PySide6 and numpy, pyserial); check the summary for
    the simulator, cJSON and ESP-IDF set up so nothing skips; `IDF_EXPORT` or
    `IDF_PATH` names ESP-IDF, `VERIFY_PY` a Python with the tests' packages; it
    prints every skip and fails on any, as on a setup failure; a simulator that
-   doesn't build fails it). It covers the Zephyr and xplat library checks the
-   ESP32 suite holds too, so run it for pushes that touch `xplat/`,
+   doesn't build fails it). On this fork set
+   `IDF_EXPORT=$HOME/.espressif/esp-idf-s31/export.sh` for the pinned
+   ESP-Mosaico ESP-IDF checkout. It covers the Zephyr and xplat library checks
+   the ESP32 suite holds too, so run it for pushes that touch `xplat/`,
    `protocols/` or `zephyr/` as well.
 3. If you flashed, the boot log reaches `starting`, and the log shows no
    panic or reboot loop.
