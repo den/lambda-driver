@@ -16,11 +16,21 @@
 
 from __future__ import annotations
 
+import re
 import unittest
 from pathlib import Path
 
 
 ROOT = Path(__file__).resolve().parents[1]
+COMPONENT = ROOT / "components" / "lambda_fonts"
+SIX_FONTS = (
+    "lambda_font_latin_16.c",
+    "lambda_font_latin_20.c",
+    "lambda_font_tc_16.c",
+    "lambda_font_tc_20.c",
+    "lambda_font_thai_16.c",
+    "lambda_font_thai_20.c",
+)
 
 
 class LambdaFontsConfigTest(unittest.TestCase):
@@ -31,8 +41,35 @@ class LambdaFontsConfigTest(unittest.TestCase):
     def test_component_manifest_uses_kconfig_bool_condition(self) -> None:
         # ESP-IDF's component manager evaluates this Kconfig bool as True/False;
         # the string form ("y") is rejected as an invalid boolean in "if".
-        manifest = (ROOT / "components" / "lambda_fonts" / "idf_component.yml").read_text(encoding="utf-8")
+        manifest = (COMPONENT / "idf_component.yml").read_text(encoding="utf-8")
         self.assertIn('if: "$CONFIG{LAMBDA_FONTS_ENABLE} == True"', manifest)
+
+    def test_component_registers_only_the_six_latin_tc_thai_fonts(self) -> None:
+        cmake = (COMPONENT / "CMakeLists.txt").read_text(encoding="utf-8")
+        sources = re.findall(r"fonts/(lambda_font_[a-z0-9_]+\.c)", cmake)
+        self.assertEqual(sorted(sources), sorted(SIX_FONTS))
+
+    def test_resolver_exposes_only_latin_tc_and_thai_script_families(self) -> None:
+        header = (COMPONENT / "lambda_fonts.h").read_text(encoding="utf-8")
+        block = re.search(r"typedef enum \{(.*?)\} lambda_fonts_script_t;", header, re.S)
+        self.assertIsNotNone(block)
+        names = re.findall(r"LAMBDA_FONTS_SCRIPT_[A-Z]+", block.group(1))
+        self.assertEqual(names, [
+            "LAMBDA_FONTS_SCRIPT_LATIN",
+            "LAMBDA_FONTS_SCRIPT_TC",
+            "LAMBDA_FONTS_SCRIPT_THAI",
+        ])
+
+    def test_docs_record_the_japanese_drop_and_tc_fallback_limits(self) -> None:
+        docs = (
+            COMPONENT / "README.md",
+            ROOT.parent / "docs" / "adr" / "0003-lambda-noto-font-set.md",
+            ROOT.parent / "docs" / "agents" / "mosaico-notes.md",
+        )
+        for path in docs:
+            text = path.read_text(encoding="utf-8").lower()
+            self.assertIn("shinjitai", text, f"{path} must document the missing Japanese shinjitai limitation")
+            self.assertIn("tc", text, f"{path} must describe the TC fallback")
 
 
 if __name__ == "__main__":

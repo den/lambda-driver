@@ -213,11 +213,12 @@ int main(int argc, char **argv)
     assert(!power_offs && !resets);   /* an arrow never confirms */
 #if CONFIG_LAMBDA_FONTS_ENABLE
     /* Menu labels keep their unscii/Montserrat primaries for Latin and wrap
-     * them with the matching Noto script chain for Japanese/Thai. */
+     * them with the matching Noto script chain for kana/Japanese (TC) and Thai. */
     {
         lv_obj_t *la = label(lv_screen_active(), &lv_font_unscii_16, 0xffffff, "Hello");
         assert(lv_obj_get_style_text_font(la, 0) == &lv_font_unscii_16);
         lv_obj_t *jp = label(lv_screen_active(), &lv_font_unscii_16, 0xffffff, "こんにちは");
+        assert(lambda_fonts_classify("こんにちは") == LAMBDA_FONTS_SCRIPT_TC);
         const lv_font_t *fjp = lv_obj_get_style_text_font(jp, 0);
         assert(fjp != &lv_font_unscii_16);
         assert(fjp->line_height == lv_font_get_line_height(&lv_font_unscii_16));

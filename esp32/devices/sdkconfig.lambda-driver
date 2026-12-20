@@ -31,7 +31,8 @@ CONFIG_LAMBDA_TTS_AZURE_REGION="eastasia"
 CONFIG_LAMBDA_TTS_AZURE_VOICE="zh-HK-WanLungNeural"
 
 # Noto Sans Medium replies, captions and labels for Latin, Traditional
-# Chinese, Japanese and Thai. This replaces the legacy Unifont CJK fallback
+# Chinese and Thai. Kana/Japanese text falls back to TC (some shinjitai glyphs
+# are unsupported). This replaces the legacy Unifont CJK fallback
 # (CONFIG_MUSE_CJK_FONT), which is not linked when this option is on.
 CONFIG_LAMBDA_FONTS_ENABLE=y
 

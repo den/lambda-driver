@@ -20,8 +20,6 @@ if(CONFIG_LAMBDA_FONTS_ENABLE)
         "fonts/lambda_font_latin_20.c"
         "fonts/lambda_font_tc_16.c"
         "fonts/lambda_font_tc_20.c"
-        "fonts/lambda_font_jp_16.c"
-        "fonts/lambda_font_jp_20.c"
         "fonts/lambda_font_thai_16.c"
         "fonts/lambda_font_thai_20.c")
 endif()

@@ -1,4 +1,4 @@
-Noto Sans TC Medium and Noto Sans JP Medium (Noto Sans CJK):
+Noto Sans TC Medium (Noto Sans CJK):
 Copyright 2014-2021 Adobe (http://www.adobe.com/), with Reserved Font Name 'Source'.
 
 Noto Sans Medium and Noto Sans Thai Medium:

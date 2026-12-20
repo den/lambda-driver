@@ -39,17 +39,21 @@ re-enabling clips on this board.
 
 ## Fonts and the 6 MB image slot
 
-The Personal Mosaico image uses the opt-in Lambda Noto font set. `ota_0` is
-fixed at 6,291,456 bytes and `tools/muse/board.sh build mosaico` checks the
-image fits. See `docs/adr/0003-lambda-noto-font-set.md` for the typeface,
-Cantonese coverage, compression and Japanese trimming decisions.
+The Personal Mosaico image uses the opt-in Lambda Noto font set (Latin,
+Traditional Chinese and Thai at 16 and 20 px). `ota_0` is fixed at 6,291,456
+bytes and `tools/muse/board.sh build mosaico` checks the image fits. Japanese
+font support was dropped to keep room in that slot for Muse WebAssembly apps;
+kana and common Japanese text resolve through the TC fallback, but some
+Japanese shinjitai glyphs missing from TC remain unsupported. See
+`docs/adr/0003-lambda-noto-font-set.md` for the typeface, Cantonese coverage,
+compression and Japanese-removal decisions.
 
 Before changing or flashing fonts, run the Cantonese coverage guardrail and
 the Lambda font tests:
 
 ```sh
 cd esp32
-python3 -m unittest tests.test_lambda_fonts_coverage tests.test_lambda_fonts_source
+python3 -m unittest tests.test_lambda_fonts_coverage tests.test_lambda_fonts_source tests.test_lambda_fonts_config
 ```
 
 The common Cantonese fixture is `esp32/tests/vectors/cantonese_common.txt`;

@@ -812,7 +812,7 @@ their upstream licenses:
   [`LICENSE-montserrat.txt`](components/muse/fonts/LICENSE-montserrat.txt)); see its README.
 - [`components/lambda_fonts/fonts/`](components/lambda_fonts/fonts), the opt-in
   Lambda Noto font set (`CONFIG_LAMBDA_FONTS_ENABLE`), are subsets of Noto Sans
-  Medium, Noto Sans CJK TC/JP Medium and loopless Noto Sans Thai Medium under
+  Medium, Noto Sans CJK TC Medium and loopless Noto Sans Thai Medium under
   the SIL Open Font License 1.1; its TC charset also includes
   [常用香港外字表](https://github.com/ichitenfont/suppchara) data under CC BY
   4.0. See [`components/lambda_fonts/OFL.txt`](components/lambda_fonts/OFL.txt)

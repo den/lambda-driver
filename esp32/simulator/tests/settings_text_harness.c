@@ -1004,7 +1004,8 @@ int main(int argc, char **argv)
 #if CONFIG_LAMBDA_FONTS_ENABLE
     } else if (!strcmp(scenario, "lambda-text")) {
         /* Title and editable textarea fall back to the Noto script chain for
-         * CJK/Thai/JP text, keeping the entry primary's metrics for Latin. */
+         * CJK (including kana/Japanese) and Thai text, keeping the entry
+         * primary's metrics for Latin. */
         static const char *const CJK_SSID = "我的網路";
         on_wifi_other(NULL);
         check_entry();
@@ -1032,6 +1033,7 @@ int main(int argc, char **argv)
                (uintptr_t)lambda_fonts_script_chain(CJK_SSID, 16));
 
         static const char *const JP_TEXT = "こんにちは世界";
+        assert(lambda_fonts_classify(JP_TEXT) == LAMBDA_FONTS_SCRIPT_TC);
         lv_textarea_set_text(s_text_ta, JP_TEXT);
         lv_obj_send_event(s_text_ta, LV_EVENT_VALUE_CHANGED, NULL);
         font = lv_obj_get_style_text_font(s_text_ta, 0);

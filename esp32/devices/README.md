@@ -1240,10 +1240,12 @@ Latin-1 only.
 On the fork's Personal Mosaico build,
 [`devices/sdkconfig.lambda-driver`](sdkconfig.lambda-driver) enables
 `CONFIG_LAMBDA_FONTS_ENABLE`: the `components/lambda_fonts/` Noto Sans Medium
-set supplies Latin, Traditional Chinese, Japanese and Thai at 16 and 20 px,
-and the old Unifont/Noto Sans SC CJK fonts are not linked even when `MUSE_CJK=1`
-adds `sdkconfig.muse-cjk`. A build without Lambda fonts keeps the Unifont
-behavior above unchanged.
+set supplies Latin, Traditional Chinese and Thai at 16 and 20 px, and the old
+Unifont/Noto Sans SC CJK fonts are not linked even when `MUSE_CJK=1` adds
+`sdkconfig.muse-cjk`. Japanese fonts are not included: kana and common
+Japanese text resolve through the TC fallback, but some Japanese shinjitai
+glyphs are unsupported (see the component README). A build without Lambda
+fonts keeps the Unifont behavior above unchanged.
 
 ## Waveshare ESP32-S3-Touch-AMOLED-1.75C motion controls
 
