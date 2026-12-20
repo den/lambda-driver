@@ -37,7 +37,8 @@ example to check that the header's imports match the signatures. Then run
 `python3 components/muse_apps/sdk/muse_brief.py`: `components/muse_apps/sdk/MUSE.md`, the guide Muse gets, carries
 `gadget.h` whole.
 
-The firmware serves 1.3 (`components/muse_apps`, built with `MUSE_APPS=1`;
+The firmware serves 1.3 (`components/muse_apps`, built with apps: `MUSE_APPS=1`,
+or by default on the base Personal Mosaico build;
 [component instructions](../../AGENTS.md)). LVGL's own functions (module
 `lvgl`, [LVGL.md](../LVGL.md)) aren't part of this API: `gen_lvgl.py`
 generates them from the headers of the LVGL release the firmware pins, and

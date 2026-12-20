@@ -474,8 +474,10 @@ itself to Muse: its family, its model and its usage guide.
 [`../protocols/ERROR_REPORT.md`](../protocols/ERROR_REPORT.md) says what a
 board tells Muse after it crashed, and how to turn that off.
 
-To let Muse run a small app of its own on a board's screen,
-build it with `MUSE_APPS=1 tools/muse/board.sh build <board>`: Muse writes a
+To let Muse run a small app of its own on a board's screen, build it with
+`MUSE_APPS=1 tools/muse/board.sh build <board>` (the base Personal Mosaico build
+enables WebAssembly apps by default without `MUSE_APPS=1`; see
+[ADR 0004](../docs/adr/0004-default-webassembly-apps-personal-mosaico.md)): Muse writes a
 WebAssembly app on its VM, and the board's `app.run` command loads it and runs
 it in place of the face, with LVGL widgets, the buttons and touch, the chat
 and the board's sensors (apps API 1.3, [`components/muse_apps/sdk/api/`](components/muse_apps/sdk/api/README.md),
@@ -812,7 +814,7 @@ their upstream licenses:
   [`LICENSE-montserrat.txt`](components/muse/fonts/LICENSE-montserrat.txt)); see its README.
 - [`components/lambda_fonts/fonts/`](components/lambda_fonts/fonts), the opt-in
   Lambda Noto font set (`CONFIG_LAMBDA_FONTS_ENABLE`), are subsets of Noto Sans
-  Medium, Noto Sans CJK TC/JP Medium and loopless Noto Sans Thai Medium under
+  Medium, Noto Sans CJK TC Medium and loopless Noto Sans Thai Medium under
   the SIL Open Font License 1.1; its TC charset also includes
   [常用香港外字表](https://github.com/ichitenfont/suppchara) data under CC BY
   4.0. See [`components/lambda_fonts/OFL.txt`](components/lambda_fonts/OFL.txt)

@@ -24,10 +24,19 @@ are relative to `esp32/` unless stated otherwise. This file lives in
 ## Enablement and structure
 
 `MUSE_APPS=1 tools/muse/board.sh build|flash <board>` adds
-`devices/sdkconfig.muse-apps` (`CONFIG_MUSE_WASM_APPS`). Apps run on boards
-with the full LVGL UI and PSRAM, replacing the face. They can be installed
-for the launcher (Apps in Settings or the menu), get buttons and touch,
-follow the chat, read files, keep state and use registered hardware.
+`devices/sdkconfig.muse-apps` (`CONFIG_MUSE_WASM_APPS`). The base Personal
+Mosaico build (no profile-changing extras; `MUSE_CJK=1` allowed) enables apps
+by default without `MUSE_APPS=1` through the Personal build module, which
+appends that overlay plus the tracked apps-only
+`devices/sdkconfig.lambda-driver-apps-static-buffers` overlay; explicit
+`MUSE_APPS=1` is idempotent and non-base Mosaico profiles remain apps-off
+unless explicitly requested. Overlay order, exclusions, partitions and the
+clean-build note for an old generated `sdkconfig` are in
+[ADR 0004](../../../docs/adr/0004-default-webassembly-apps-personal-mosaico.md).
+Apps run on boards with the full LVGL UI and PSRAM, replacing the face. They
+can be installed for the launcher (Apps in Settings or the menu), get buttons
+and touch, follow the chat, read files, keep state and use registered
+hardware.
 They're off until the person turns on Run apps in Settings (or the menu),
 kept in NVS; off, Muse isn't offered the app commands and they're refused.
 Changing it restarts the gadget, so `link.register` follows it.
@@ -59,9 +68,12 @@ heap remained, below Noise's 16 KB send reserve, and control registration
 stalled. With it, about 32 KB remained and registration/discovery succeeded.
 Keep the send reserve intact rather than reducing it to make a test pass.
 
-This is a build recommendation, not a default: neither Kconfig nor
-`devices/sdkconfig.muse-apps` enables it automatically. Keep any opt-in
-fragment scoped to apps builds so apps-off images remain unchanged.
+This is a build recommendation, not a global default: neither Kconfig nor
+`devices/sdkconfig.muse-apps` enables it automatically. The base Personal
+Mosaico build gets it from the tracked apps-only
+`devices/sdkconfig.lambda-driver-apps-static-buffers` overlay loaded by the
+Personal build module; keep other opt-in fragments scoped to apps builds so
+apps-off images remain unchanged.
 
 ### Component structure
 
@@ -105,7 +117,12 @@ module files at configure time: after adding one, run
 `idf.py -B <dir> reconfigure`.
 
 WAMR and the component's own cJSON dependency are keyed on `MUSE_APPS_WAMR`,
-defined on every target as `MUSE_BOARD_ID` is. A build without apps must keep
+defined on every target as `MUSE_BOARD_ID` is. On `esp32s31` the fork-owned
+`components/lambda_wamr` component fetches and patches upstream WAMR 2.4.6 at
+build time when `CONFIG_LAMBDA_WAMR_ENABLE` is enabled by the Personal
+Mosaico overlay; other targets use the upstream git dependency from
+`idf_component.yml`. Its [README](../lambda_wamr/README.md) records the
+archive pin and the upstream-sync retirement checklist. A build without apps must keep
 the loaded-section sizes it had before: compare against main. Everything
 else apps need is gated by `CONFIG_CAPABILITIES_REGISTRY` or
 `CONFIG_MUSE_APP_VIEW`, selected by the apps option. Keep new hooks outside
@@ -297,7 +314,8 @@ offline too. The store task writes; a separate reader task serves reads so
 they don't wait behind downloads. Stacks use PSRAM where XIP keeps caches
 on during flash operations, otherwise internal RAM. Unpairing wipes files.
 
-Both partitions are in every 16 MB Muse table, even without apps: OTA keeps
+Both partitions are in every 16 MB Muse table, including both Mosaico tables
+(`apps` and `files` appended after `mg_queue`), even without apps: OTA keeps
 the installed table. A board with an older table keeps apps in memory until
 restart and has no file storage; 8 MB tables have neither partition. So every
 build wipes both when the gadget changes hands, apps or not
@@ -366,7 +384,10 @@ memory placement and the budget, capability descriptors,
 chat parsing/storage, catalog/files (with sanitizers) and guide freshness.
 Check skipped tests: app compilation is skipped without a WASM compiler.
 
-Build the affected apps firmware and a no-apps image; keep the latter's
+The WAMR 2.4.6 wrapper pin, S31 patch, dependency selection, Kconfig mirror
+and upstream-sync retirement guard are covered by `tests.test_lambda_wamr`
+(with `tests.host_wamr` fetching the pinned archive). Build the affected apps
+firmware and a no-apps image; keep the latter's
 loaded-section sizes identical to the baseline. Clear `managed_components/`
 and `dependencies.lock` between board configurations. If flashed, verify
 boot reaches `Muse Gadget starting` with no panic or reboot loop. Keep

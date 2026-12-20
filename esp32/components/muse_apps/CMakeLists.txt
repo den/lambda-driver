@@ -45,18 +45,30 @@ idf_component_register(
     # muse_vstream: muse_video.h includes its header (CONFIG_MUSE_VIDEO).
     # lwip: esp_sntp.h (sys_time leaves SNTP alone when something else started it).
     PRIV_REQUIRES muse muse_vstream capabilities_registry esp_timer esp_hw_support esp_netif esp_partition pthread mbedtls
-                  nvs_flash lwip
+                  nvs_flash lwip lambda_wamr
     # Whole, so the modules' imports override the weak stubs.
     WHOLE_ARCHIVE
 )
 
-if(CONFIG_MUSE_WASM_APPS)
+if(CONFIG_MUSE_WASM_APPS AND NOT CMAKE_BUILD_EARLY_EXPANSION)
     # WAMR 2.4's ESP-IDF port on IDF v6, interpreter only. Its file layer is
     # for WASI (off) and wants newlib's *at() calls, which picolibc lacks; its
-    # platform file wants <sys/stat.h>. Instruction metering gives each call
-    # into an app its budget.
-    idf_component_get_property(wamr_lib wasm-micro-runtime COMPONENT_LIB)
-    idf_component_get_property(wamr_dir wasm-micro-runtime COMPONENT_DIR)
+    # platform file wants <sys/stat.h> (C/C++ only, so invokeNative_riscv.S
+    # still assembles). Instruction metering gives each call into an app its
+    # budget. On esp32s31 the fork's lambda_wamr component fetches and patches
+    # upstream 2.4.6 at build time and exposes its source directory as a
+    # component property (components/lambda_wamr/README.md); every other target
+    # uses the upstream component from idf_component.yml.
+    if(CONFIG_IDF_TARGET_ESP32S31)
+        idf_component_get_property(wamr_lib lambda_wamr COMPONENT_LIB)
+        idf_component_get_property(wamr_dir lambda_wamr LAMBDA_WAMR_SOURCE_DIR)
+        if(NOT wamr_dir)
+            message(FATAL_ERROR "lambda_wamr did not expose LAMBDA_WAMR_SOURCE_DIR")
+        endif()
+    else()
+        idf_component_get_property(wamr_lib wasm-micro-runtime COMPONENT_LIB)
+        idf_component_get_property(wamr_dir wasm-micro-runtime COMPONENT_DIR)
+    endif()
     set_source_files_properties("${wamr_dir}/core/shared/platform/esp-idf/espidf_file.c"
         TARGET_DIRECTORY ${wamr_lib} PROPERTIES HEADER_FILE_ONLY TRUE)
     # Its memory-map layer takes linear memory outside the app's budget (and
@@ -65,6 +77,8 @@ if(CONFIG_MUSE_WASM_APPS)
     set_source_files_properties("${wamr_dir}/core/shared/platform/esp-idf/espidf_memmap.c"
         TARGET_DIRECTORY ${wamr_lib} PROPERTIES HEADER_FILE_ONLY TRUE)
     target_sources(${wamr_lib} PRIVATE "${CMAKE_CURRENT_LIST_DIR}/muse_apps_wamr_mem.c")
-    target_compile_options(${wamr_lib} PRIVATE -include sys/stat.h)
+    target_compile_options(${wamr_lib} PRIVATE
+        "$<$<NOT:$<COMPILE_LANGUAGE:ASM>>:-include>"
+        "$<$<NOT:$<COMPILE_LANGUAGE:ASM>>:sys/stat.h>")
     target_compile_definitions(${wamr_lib} PRIVATE WASM_ENABLE_INSTRUCTION_METERING=1)
 endif()

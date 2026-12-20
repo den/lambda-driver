@@ -12,8 +12,10 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-# WebAssembly apps (app.run), for any board with the full UI and
-# PSRAM, loaded after its own overlay:
+# WebAssembly apps (app.run), for any board with the full UI and PSRAM. The
+# Personal build module loads this automatically on the base Personal Mosaico
+# build (with devices/sdkconfig.lambda-driver-apps-static-buffers); other
+# boards and Mosaico profile variants use:
 #   MUSE_APPS=1 tools/muse/board.sh build|flash <board>
 CONFIG_MUSE_WASM_APPS=y
 

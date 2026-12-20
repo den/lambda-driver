@@ -3598,11 +3598,24 @@ screenshots and recordings. `docs/mirror.md` is the guide,
 
 ## WebAssembly apps
 
-WebAssembly apps are an optional component, off by default. Enable them on
-boards with the full LVGL UI and PSRAM using
+WebAssembly apps are an optional component, off by default except that the
+base Personal Mosaico build enables them by default through the Personal
+build module (no `MUSE_APPS=1` required; non-base Mosaico profiles stay
+apps-off unless explicitly requested). Enable them on other boards with the
+full LVGL UI and PSRAM using
 `MUSE_APPS=1 tools/muse/board.sh build|flash <board>`
 (`CONFIG_MUSE_WASM_APPS`, overlay `devices/sdkconfig.muse-apps`). On the
-gadget they stay off until the person turns on Run apps in Settings.
+gadget they stay off until the person turns on Run apps in
+Settings. Overlay order, profile exclusions, partitions and the clean-build
+note for an older generated `sdkconfig` are in
+[ADR 0004](../docs/adr/0004-default-webassembly-apps-personal-mosaico.md).
+
+On the ESP32-S31, WAMR 2.4.6 is fetched from the official archive and patched
+for the S31 target and FPU ABI at build time by `components/lambda_wamr`
+(`CONFIG_LAMBDA_WAMR_ENABLE`, enabled by the Personal Mosaico overlay); other
+targets use the upstream git dependency. See
+[its README](components/lambda_wamr/README.md) for the pin and the
+upstream-sync retirement checklist.
 
 Before changing or testing apps or their integration hooks, read
 [the component instructions](components/muse_apps/AGENTS.md). They cover

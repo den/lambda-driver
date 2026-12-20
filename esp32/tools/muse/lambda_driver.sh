@@ -20,9 +20,14 @@
 #   lambda_driver_phase preflight <caller_dir>
 #       resolve the optional Personal sdkconfig fragment and validate the
 #       external Azure key fragment (owner and mode 600)
-#   lambda_driver_phase overlay <root> <build_dir> <defaults>
-#       print the updated build directory and defaults as two lines, selecting
-#       the -lambda build dir and appending devices/sdkconfig.lambda-driver
+#   lambda_driver_phase overlay <root> <build_dir> <defaults> <base>
+#       print the updated build directory and defaults as two lines. <base>
+#       is 1 when the board is the base Personal Mosaico build (no
+#       profile-changing extras; MUSE_CJK allowed). On a base build, append
+#       devices/sdkconfig.muse-apps and the apps-only
+#       devices/sdkconfig.lambda-driver-apps-static-buffers overlay; MUSE_APPS=1
+#       is idempotent. Select the -lambda build dir and append
+#       devices/sdkconfig.lambda-driver when the personal overlay exists.
 #   lambda_driver_phase prepare <build_dir> <defaults>
 #       print the fragment and key source lines, then the updated defaults as
 #       the final line; repair a kept generated sdkconfig and record symbols
@@ -82,11 +87,24 @@ _lambda_driver_preflight() {
     fi
 }
 
+_lambda_driver_apps_overlay=devices/sdkconfig.muse-apps
+_lambda_driver_personal_overlay=devices/sdkconfig.lambda-driver
+_lambda_driver_apps_static_buffers_overlay=devices/sdkconfig.lambda-driver-apps-static-buffers
+
 _lambda_driver_overlay() {
-    local root=$1 build_dir=$2 defaults=$3
-    if [ -f "$root/devices/sdkconfig.lambda-driver" ]; then
+    local root=$1 build_dir=$2 defaults=$3 base=${4:-}
+    if [ "$base" = 1 ]; then
+        case ";$defaults;" in
+            *";$_lambda_driver_apps_overlay;"*) ;;
+            *) defaults="$defaults;$_lambda_driver_apps_overlay" ;;
+        esac
+    fi
+    if [ -f "$root/$_lambda_driver_personal_overlay" ]; then
         build_dir=$build_dir-lambda
-        defaults="$defaults;devices/sdkconfig.lambda-driver"
+        defaults="$defaults;$_lambda_driver_personal_overlay"
+    fi
+    if [ "$base" = 1 ]; then
+        defaults="$defaults;$_lambda_driver_apps_static_buffers_overlay"
     fi
     printf '%s\n%s\n' "$build_dir" "$defaults"
 }

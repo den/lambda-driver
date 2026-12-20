@@ -40,8 +40,13 @@ the caller's globals.
   Azure key owner and mode 600. Any failure stops the build before `idf.py`
   runs.
 - `overlay` checks for the tracked personal overlay. When it exists, this
-  selects the `-lambda` build directory and appends the overlay to defaults
-  after the board overlays.
+  selects the `-lambda` build directory and appends the overlay to defaults.
+  On the base Personal Mosaico build (no profile-changing extras; `MUSE_CJK`
+  allowed), it also appends the upstream apps overlay before the personal
+  overlay and the apps-only static-buffers overlay after it, without requiring
+  `MUSE_APPS=1`; an existing apps overlay is not duplicated. The caller passes
+  whether the build is base. See
+  [ADR 0004](0004-default-webassembly-apps-personal-mosaico.md).
 - `prepare` appends the **Personal sdkconfig fragment** and then the Azure key
   fragment to defaults and prints their source lines. It also repairs stale
   values and writes the current fragment state.
@@ -83,15 +88,23 @@ that was removed before the state file existed. Current fragment symbols still
 apply on that first run. To close this first-run gap for an old build
 directory, delete its generated `sdkconfig` once or start from a clean build
 directory. After the first run, the recorded symbol list handles later changes
-and removals.
+and removals. The same clean-build step applies to the default apps and
+apps-only static-buffers overlays first added by
+[ADR 0004](0004-default-webassembly-apps-personal-mosaico.md).
 
 ## Consequences
 
 - Mosaico builds the built-in avatar only. Avatar sync, avatar clip playback,
   and `CONFIG_MUSE_STATIC_BUFFERS_IN_PSRAM` are off in the personal overlay.
+  The base apps-enabled Personal Mosaico build gets static buffers from the
+  separate apps-only overlay ([ADR 0004](0004-default-webassembly-apps-personal-mosaico.md)).
   Playback required a Mosaico-specific 40 KiB motion SRAM floor and left
   limited internal DMA headroom with extra PSRAM, CPU, and power costs. See
   [Mosaico animated avatar clips: memory findings](../research/mosaico-avatar-animations.md).
+- The **Personal build module** enables WebAssembly apps by default only for
+  the base Personal Mosaico build; see
+  [ADR 0004](0004-default-webassembly-apps-personal-mosaico.md) for its
+  overlays, exclusions and clean-build note.
 - The **Personal sdkconfig fragment** remains the place for machine-local
   settings outside git. `LAMBDA_DRIVER_FRAGMENT` names another file; an empty
   value disables it. The avatar clip pack path is commented out there for now;

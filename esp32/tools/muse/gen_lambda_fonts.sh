@@ -13,12 +13,11 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-# Regenerates components/lambda_fonts/fonts/lambda_font_{latin,tc,jp,thai}_{16,20}.c:
-# Noto Sans Medium, Noto Sans CJK TC Medium, Noto Sans JP Medium and loopless
-# Noto Sans Thai Medium at 16 and 20 px, 4 bpp. TC is LVGL-compressed to fit
-# the expanded Cantonese charset in the Mosaico slot; the other fonts are
-# uncompressed. Every source is downloaded from a pinned commit and checked
-# before any font is written.
+# Regenerates components/lambda_fonts/fonts/lambda_font_{latin,tc,thai}_{16,20}.c:
+# Noto Sans Medium, Noto Sans CJK TC Medium and loopless Noto Sans Thai Medium
+# at 16 and 20 px, 4 bpp. TC is LVGL-compressed to fit the expanded Cantonese
+# charset in the Mosaico slot; the other fonts are uncompressed. Every source
+# is downloaded from a pinned commit and checked before any font is written.
 # Needs curl, shasum, python3 and npx.
 set -eu
 
@@ -29,9 +28,9 @@ TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
 mkdir -p "$TMP/out"
 
-# Noto Sans CJK at a fixed commit for TC and JP, Noto Sans and Noto Sans Thai
-# at another fixed commit. Anything else that comes back stops the script
-# before it writes a font.
+# Noto Sans CJK at a fixed commit for TC, Noto Sans and Noto Sans Thai at
+# another fixed commit. Anything else that comes back stops the script before
+# it writes a font.
 NOTO_CJK_COMMIT=f8d157532fbfaeda587e826d4cd5b21a49186f7c
 NOTO_COMMIT=1b7533d520de10deaac4179bd5c4735410868e2f
 
@@ -46,9 +45,6 @@ fetch() { # file sha256 url
 fetch NotoSansCJKtc-Medium.otf \
     2905dd3de65d7b7de764596e2294978407986f4cc0a66c9584c5b95c5aa9572e \
     "https://github.com/notofonts/noto-cjk/raw/$NOTO_CJK_COMMIT/Sans/OTF/TraditionalChinese/NotoSansCJKtc-Medium.otf"
-fetch NotoSansJP-Medium.otf \
-    f396a3b57256e4515be9cb41f7aac54766d654890082a9f1b5c2451b5c093d8a \
-    "https://github.com/notofonts/noto-cjk/raw/$NOTO_CJK_COMMIT/Sans/SubsetOTF/JP/NotoSansJP-Medium.otf"
 fetch NotoSans-Medium.ttf \
     220e74546aee1b9a17cd50025dd917a064d0224e653f562287446c2328e4160b \
     "https://github.com/notofonts/notofonts.github.io/raw/$NOTO_COMMIT/fonts/NotoSans/unhinted/ttf/NotoSans-Medium.ttf"
@@ -82,19 +78,6 @@ tc_notice() {
 EOF
 }
 
-jp_notice() {
-    cat <<'EOF'
-/*
- * Noto Sans JP Medium 2.004 from Noto Sans CJK
- * (https://github.com/notofonts/noto-cjk), an unaltered subset converted for
- * LVGL by tools/muse/gen_lambda_fonts.sh.
- * © 2014-2021 Adobe (http://www.adobe.com/).
- * Licensed under the SIL Open Font License 1.1; see OFL.txt.
- */
-
-EOF
-}
-
 thai_notice() {
     cat <<'EOF'
 /*
@@ -111,17 +94,6 @@ EOF
 # TC: Big5 common-use hanzi + common Hong Kong/Cantonese characters
 # (常用香港外字表) + kana + CJK punctuation/fullwidth.
 TC_CHARS="$(cat "$COMP/charset_tc.txt")"
-
-# JP: the 2,136 Joyo kanji plus the four JIS X 0208 forms they replaced
-# (charset_jp_joyo.txt), with kana, CJK punctuation and fullwidth forms added
-# as ranges. Full JIS X 0208 overflowed the Mosaico app slot; see README.md.
-JP_CHARS=$(python3 -c '
-import sys
-chars = set(open(sys.argv[1], encoding="utf-8").read()) - set("\r\n")
-for lo, hi in ((0x3000, 0x303F), (0x3040, 0x30FF), (0xFF00, 0xFFEF)):
-    chars.update(chr(c) for c in range(lo, hi + 1))
-sys.stdout.write("".join(sorted(chars)))
-' "$COMP/charset_jp_joyo.txt")
 
 lv() { # name px notice args...
     name=$1
@@ -151,11 +123,6 @@ for PX in 16 20; do
 done
 COMPRESS=0
 
-FONT=NotoSansJP-Medium.otf
-for PX in 16 20; do
-    lv "lambda_font_jp_$PX" "$PX" jp_notice --symbols="$JP_CHARS"
-done
-
 FONT=NotoSansThai-Medium.ttf
 for PX in 16 20; do
     lv "lambda_font_thai_$PX" "$PX" thai_notice -r 0x0E00-0x0E7F
@@ -166,7 +133,6 @@ mkdir -p "$OUT"
 for NAME in \
     lambda_font_latin_16 lambda_font_latin_20 \
     lambda_font_tc_16 lambda_font_tc_20 \
-    lambda_font_jp_16 lambda_font_jp_20 \
     lambda_font_thai_16 lambda_font_thai_20; do
     cp "$TMP/out/$NAME.c" "$OUT/$NAME.c"
     echo "wrote $OUT/$NAME.c"

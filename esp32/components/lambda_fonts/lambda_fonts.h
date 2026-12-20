@@ -28,11 +28,12 @@ extern "C" {
 #endif
 
 /* The script families in the Lambda Noto set. LATIN is also the primary font
- * for digits and ordinary punctuation. */
+ * for digits and ordinary punctuation. Kana and Japanese text use the TC
+ * family: TC includes kana and common CJK forms, though some Japanese
+ * shinjitai glyphs remain unsupported. */
 typedef enum {
     LAMBDA_FONTS_SCRIPT_LATIN = 0,
     LAMBDA_FONTS_SCRIPT_TC,
-    LAMBDA_FONTS_SCRIPT_JP,
     LAMBDA_FONTS_SCRIPT_THAI,
 } lambda_fonts_script_t;
 
@@ -75,14 +76,16 @@ bool lambda_fonts_is_thai(uint32_t cp);
 lambda_fonts_scripts_t lambda_fonts_scan(const char *text);
 lambda_fonts_scripts_t lambda_fonts_scan_n(const char *text, size_t len);
 
-/* Primary script for `text`: JP when kana is present, TH when Thai is present,
- * TC for other CJK, otherwise Latin. */
+/* Primary script for `text`: TH when Thai is present, TC for other CJK
+ * including kana/Japanese, otherwise Latin. */
 lambda_fonts_script_t lambda_fonts_classify(const char *text);
 
 /* Noto Sans Latin primary at `px`, with a script fallback chain selected from
- * `text`: JP for kana, TH for Thai, TC otherwise, and JP as the fallback for
- * Han glyphs missing from TC. At a given size every script wrapper reports the
- * same normalized line height and base line. `px` is 16 or 20. */
+ * `text`: TC for CJK including kana/Japanese, TH for Thai. The TC->TH and
+ * TH->TC chains keep mixed lines drawing; TC has no Japanese-only fallback, so
+ * shinjitai glyphs missing from TC remain unsupported. At a given size every
+ * script wrapper reports the same normalized line height and base line. `px`
+ * is 16 or 20. */
 const lv_font_t *lambda_fonts_resolve(const char *text, int px);
 
 /* As lambda_fonts_resolve(), from already-scanned script content. */

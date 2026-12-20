@@ -19,7 +19,8 @@
 # five partitions, with the Vibe Mode (recovery) firmware in `factory`. Holding
 # the AI button at reset boots it; it installs apps over the USB-C port
 # (Espressif's mosaico.py). Applications start at 2 MB: one app slot, since Vibe Mode does
-# the updates, then NVS and the offline-clip queue.
+# the updates, then NVS, the offline-clip queue, and the apps/files LittleFS
+# storage. Existing offsets and the 6 MiB ota_0 slot stay fixed.
 otadata,   data, ota,     0x9000,   0x2000,
 phy_init,  data, phy,     0xb000,   0x1000,
 sysmeta,   data, nvs,     0xc000,   0x14000,
@@ -28,3 +29,5 @@ coredump,  data, coredump,0x1e0000, 0x20000,
 nvs,       data, nvs,     0x200000, 0x20000,
 ota_0,     app,  ota_0,   0x220000, 0x600000,
 mg_queue,  data, 0x4D,    0x820000, 0x200000,
+apps,      data, littlefs, 0xA20000, 0x200000,
+files,     data, littlefs, 0xC20000, 0x3E0000,

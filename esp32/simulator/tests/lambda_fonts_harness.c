@@ -122,7 +122,13 @@ static void test_resolver(void)
     assert(lambda_fonts_classify(SAMPLE_TC) == LAMBDA_FONTS_SCRIPT_TC);
     lambda_fonts_scripts_t jp = lambda_fonts_scan(SAMPLE_JP);
     assert(jp.han && jp.kana && jp.cjk && !jp.thai);
-    assert(lambda_fonts_classify(SAMPLE_JP) == LAMBDA_FONTS_SCRIPT_JP);
+    /* Kana is still detected in scans, but there is no JP family: kana and
+     * Japanese text classify to the TC fallback. */
+    assert(lambda_fonts_classify(SAMPLE_JP) == LAMBDA_FONTS_SCRIPT_TC);
+    assert(lambda_fonts_classify("Muse こんにちは") == LAMBDA_FONTS_SCRIPT_TC);
+    assert(lambda_fonts_classify("こんにちは สวัสดี") == LAMBDA_FONTS_SCRIPT_THAI);
+    assert(lambda_fonts_script_chain(SAMPLE_JP, 16) == lambda_fonts_script_chain(SAMPLE_TC, 16));
+    assert(lambda_fonts_script_chain(SAMPLE_JP, 20) == lambda_fonts_script_chain(SAMPLE_TC, 20));
     lambda_fonts_scripts_t th = lambda_fonts_scan(SAMPLE_TH);
     assert(th.thai && !th.han && !th.kana && !th.cjk);
     assert(lambda_fonts_classify(SAMPLE_TH) == LAMBDA_FONTS_SCRIPT_THAI);
@@ -147,33 +153,35 @@ static void test_resolver(void)
     check_shared_metrics(16, 31, 9);
     check_shared_metrics(20, 38, 11);
 
-    /* Correct script font resolves each script's own glyphs, not placeholders. */
+    /* Correct script font resolves each script's own glyphs, not placeholders.
+     * Kana and Japanese text resolve through the TC chain. */
     const lv_font_t *f_tc = lambda_fonts_resolve(SAMPLE_TC, 16);
     const lv_font_t *f_jp = lambda_fonts_resolve(SAMPLE_JP, 16);
     const lv_font_t *f_th = lambda_fonts_resolve(SAMPLE_TH, 16);
     const lv_font_t *f_la = lambda_fonts_resolve(SAMPLE_LATIN, 16);
+    assert(f_jp == f_tc);
     assert(resolved_for(f_tc, 0x4F60) == (uintptr_t)lambda_fonts_script_chain(SAMPLE_TC, 16));
-    assert(resolved_for(f_jp, 0x3053) == (uintptr_t)lambda_fonts_script_chain(SAMPLE_JP, 16));
+    assert(resolved_for(f_jp, 0x3053) == (uintptr_t)lambda_fonts_script_chain(SAMPLE_TC, 16));
     assert(resolved_for(f_th, 0x0E2A) == (uintptr_t)lambda_fonts_script_chain(SAMPLE_TH, 16));
     assert(resolved_for(f_la, 'H') == (uintptr_t)lambda_fonts_resolve("", 16));
 
-    /* The reduced JP subset covers the Joyo kanji and the four JIS X 0208
-     * replacement forms, plus kana and CJK punctuation/fullwidth forms. */
+    /* TC covers kana and common Japanese CJK forms through the same chain. */
     const lv_font_t *f_jp_kanji = lambda_fonts_script_chain(SAMPLE_JP, 16);
-    check_glyphs(f_jp_kanji, "常用漢字、鍵と鬱、叱填剥頬𠮟塡剝頰");
+    assert(f_jp_kanji == lambda_fonts_script_chain(SAMPLE_TC, 16));
+    check_glyphs(f_jp_kanji, "常用漢字、鍵と鬱、叱填塡剝頰");
     assert(resolved_for(f_jp_kanji, 0x9375) == (uintptr_t)f_jp_kanji);   /* 鍵 */
     assert(resolved_for(f_jp_kanji, 0x9B31) == (uintptr_t)f_jp_kanji);   /* 鬱 */
 
-    /* 万 is in the JP subset but not TC: TC text falls back to JP for it. */
+    /* Some Japanese shinjitai forms are outside TC (documented limitation):
+     * 万 has no glyph in the six-font set and there is no JP fallback. */
     const lv_font_t *f_tc_missing = lambda_fonts_resolve("你好万", 16);
     uintptr_t tc_glyph = resolved_for(f_tc_missing, 0x4F60);
-    uintptr_t fallback = resolved_for(f_tc_missing, 0x4E07);
-    assert(fallback != tc_glyph);
+    assert(tc_glyph == (uintptr_t)lambda_fonts_script_chain(SAMPLE_TC, 16));
+    lv_font_glyph_dsc_t g_wan;
+    bool has_wan = lv_font_get_glyph_dsc(f_tc_missing, &g_wan, 0x4E07, 0);
+    assert(!has_wan || g_wan.is_placeholder);
     const lv_font_t *f_jp_wan = lambda_fonts_resolve("こんにちは万", 16);
-    lv_font_glyph_dsc_t g_tc, g_jp;
-    assert(lv_font_get_glyph_dsc(f_tc_missing, &g_tc, 0x4E07, 0) && !g_tc.is_placeholder);
-    assert(lv_font_get_glyph_dsc(f_jp_wan, &g_jp, 0x4E07, 0) && !g_jp.is_placeholder);
-    assert(g_tc.adv_w == g_jp.adv_w && g_tc.box_w == g_jp.box_w && g_tc.box_h == g_jp.box_h);
+    assert(f_jp_wan == f_tc);
     /* Common Hong Kong/Cantonese characters are in the expanded TC subset. */
     const lv_font_t *f_cantonese = lambda_fonts_resolve(SAMPLE_CANTONESE, 20);
     check_glyphs(f_cantonese, SAMPLE_CANTONESE);
@@ -188,10 +196,10 @@ static void test_resolver(void)
     /* Real LVGL bitmap decoding succeeds for the wrapper fonts too. */
     lv_draw_buf_t *draw_buf = lv_draw_buf_create(32, 32, LV_COLOR_FORMAT_A8, 0);
     assert(draw_buf);
-    static const uint32_t GLYPHS[] = { 'H', '1', 0x4F60, 0x4E07, 0x3053, 0x0E2A, 0x0E31 };
+    static const uint32_t GLYPHS[] = { 'H', '1', 0x4F60, 0x3053, 0x0E2A, 0x0E31 };
     for (size_t i = 0; i < sizeof(GLYPHS) / sizeof(GLYPHS[0]); i++) {
         const lv_font_t *f = lambda_fonts_resolve(
-            GLYPHS[i] == 0x3053 || GLYPHS[i] == 0x4E07 ? SAMPLE_JP :
+            GLYPHS[i] == 0x3053 ? SAMPLE_JP :
             GLYPHS[i] == 0x0E2A || GLYPHS[i] == 0x0E31 ? SAMPLE_TH :
             GLYPHS[i] == 0x4F60 ? SAMPLE_TC : SAMPLE_LATIN, 16);
         lv_font_glyph_dsc_t g;
@@ -254,7 +262,7 @@ static void test_resolver(void)
             uint32_t cp;
         } CASES[] = {
             { SAMPLE_TC, LAMBDA_FONTS_SCRIPT_TC, 0x4F60 },
-            { SAMPLE_JP, LAMBDA_FONTS_SCRIPT_JP, 0x3053 },
+            { SAMPLE_JP, LAMBDA_FONTS_SCRIPT_TC, 0x3053 },
             { SAMPLE_TH, LAMBDA_FONTS_SCRIPT_THAI, 0x0E2A },
         };
         for (size_t k = 0; k < sizeof(CASES) / sizeof(CASES[0]); k++) {
@@ -296,7 +304,7 @@ static void test_resolver(void)
     assert(exhausted);
 
     lv_deinit();
-    printf("resolver: TC/JP/TH/Latin classification, shared metrics and glyphs OK\n");
+    printf("resolver: TC/TH/Latin classification (kana via TC), shared metrics and glyphs OK\n");
 }
 
 static void init_ui(const muse_board_t *board)
@@ -750,13 +758,13 @@ static void test_labels(void)
     lv_obj_update_layout(lv_screen_active());
     assert(lv_obj_get_style_text_font(s_state_lbl, 0) == &lv_font_montserrat_20);
 
-    /* Japanese (with kana) and Thai status labels pick their script chain too. */
+    /* Japanese (kana via TC) and Thai status labels pick their script chain too. */
     static const struct {
         const char *text;
         lambda_fonts_script_t script;
         uint32_t cp;
     } MORE_LABELS[] = {
-        { "こんにちは", LAMBDA_FONTS_SCRIPT_JP, 0x3053 },
+        { "こんにちは", LAMBDA_FONTS_SCRIPT_TC, 0x3053 },
         { "สวัสดี", LAMBDA_FONTS_SCRIPT_THAI, 0x0E2A },
     };
     for (size_t i = 0; i < sizeof(MORE_LABELS) / sizeof(MORE_LABELS[0]); i++) {
@@ -831,7 +839,7 @@ static void test_labels(void)
     assert(latin_label);
     assert(lv_obj_get_style_text_font(latin_label, 0) == &lv_font_montserrat_16);
 
-    /* Settings labels in Japanese and Thai wrap the same primary. */
+    /* Settings labels in Japanese (kana via TC) and Thai wrap the same primary. */
     for (size_t i = 0; i < sizeof(MORE_LABELS) / sizeof(MORE_LABELS[0]); i++) {
         sim_services_set_wifi(MUSE_WIFI_CONNECTED, MORE_LABELS[i].text);
         muse_settings_ui_open("wifi");
@@ -848,7 +856,7 @@ static void test_labels(void)
     }
 
     /* Pairing card labels (title/hint) keep unscii/Montserrat primaries for
-     * Latin and wrap JP/TH text with the matching script fallback. */
+     * Latin and wrap Japanese/Thai text with the matching script fallback. */
     assert(s_pair_title && s_pair_hint);
     set_label_text(s_pair_title, SAMPLE_JP);
     set_label_text(s_pair_hint, SAMPLE_TH);
@@ -976,10 +984,10 @@ static void test_subs(void)
     }
 
     /* The manual glyph compositor over video resolves each script's real
-     * glyph through the Lambda fallback chain (including TC -> JP for 万)
+     * glyph through the Lambda fallback chain (including kana via TC)
      * and draws it centered on the normalized line metrics, magnified for
      * Extra large's doubled 16 px. */
-    static const char *const GLYPHS[] = { "\xE4\xB8\xAD", "\xE3\x81\x82", "\xE0\xB8\x81", "A", "\xE4\xB8\x87" };
+    static const char *const GLYPHS[] = { "\xE4\xB8\xAD", "\xE3\x81\x82", "\xE0\xB8\x81", "A", "\xE9\xAC\xB1" };
     for (int setting = MUSE_TEXT_MEDIUM; setting <= MUSE_TEXT_XLARGE; setting += 2) {
         muse_settings_set_text_size(setting);
         lambda_fonts_size_t sz = lambda_fonts_size_for_text_setting(setting);

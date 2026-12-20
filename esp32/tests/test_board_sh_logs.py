@@ -26,6 +26,11 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 
+MUSE_APPS = "devices/sdkconfig.muse-apps"
+LAMBDA_OVERLAY = "devices/sdkconfig.lambda-driver"
+STATIC_BUFFERS = "devices/sdkconfig.lambda-driver-apps-static-buffers"
+BASE_APPS_TAIL = [MUSE_APPS, LAMBDA_OVERLAY, STATIC_BUFFERS]
+
 FAKE_IDF = """#!/bin/sh
 echo "fake idf.py $*"
 echo "main/app.c:1:1: error: fake failure"
@@ -82,6 +87,10 @@ class BoardShLogs(unittest.TestCase):
         line = [ln for ln in text.splitlines() if "-DSDKCONFIG_DEFAULTS=" in ln][0]
         return line.split("-DSDKCONFIG_DEFAULTS=", 1)[1].split()[0].split(";")
 
+    def assertBaseAppsTail(self, defaults):
+        self.assertEqual(defaults[-len(BASE_APPS_TAIL):], BASE_APPS_TAIL)
+        self.assertEqual(defaults.count(MUSE_APPS), 1)
+
     def test_a_build_logs_in_its_build_directory(self):
         p = self.board_sh("build", "s3")
         self.assertEqual(p.returncode, 1, p.stdout + p.stderr)
@@ -113,6 +122,13 @@ exit 1
         devices = self.root / "devices"
         devices.mkdir(exist_ok=True)
         (devices / "sdkconfig.lambda-driver").write_text("CONFIG_LAMBDA_TTS_ENABLE=y\n")
+
+    def write_device_overlay(self, name):
+        devices = self.root / "devices"
+        devices.mkdir(exist_ok=True)
+        path = devices / name
+        path.write_text("# test overlay\n")
+        return path
 
     def write_personal_fragment(self, text, path=None):
         path = path or Path(self.tmp) / ".config" / "lambda-driver" / "sdkconfig.personal"
@@ -160,8 +176,9 @@ exit 1
         self.assertEqual(p.returncode, 1, p.stdout + p.stderr)
         log = self.mosaico_overlay_build / "muse_build.log"
         self.assertTrue(log.is_file(), log)
-        self.assertIn("devices/sdkconfig.lambda-driver", log.read_text())
-        self.assertEqual(self.defaults_from_log(log)[-1], "devices/sdkconfig.lambda-driver")
+        defaults = self.defaults_from_log(log)
+        self.assertBaseAppsTail(defaults)
+        self.assertIn(LAMBDA_OVERLAY, log.read_text())
         d = self.board_sh("dir", "mosaico")
         self.assertEqual(d.returncode, 0, d.stderr)
         self.assertEqual(d.stdout.strip(), str(self.mosaico_overlay_build))
@@ -174,11 +191,117 @@ exit 1
         self.assertEqual(p.returncode, 1, p.stdout + p.stderr)
         log = self.build / "muse_build.log"
         self.assertTrue(log.is_file(), log)
-        self.assertNotIn("devices/sdkconfig.lambda-driver", self.defaults_from_log(log))
-        self.assertNotIn("devices/sdkconfig.lambda-driver", log.read_text())
+        defaults = self.defaults_from_log(log)
+        self.assertNotIn(LAMBDA_OVERLAY, defaults)
+        self.assertNotIn(MUSE_APPS, defaults)
+        self.assertNotIn(STATIC_BUFFERS, defaults)
+        self.assertNotIn(LAMBDA_OVERLAY, log.read_text())
         d = self.board_sh("dir", "s3")
         self.assertEqual(d.returncode, 0, d.stderr)
         self.assertEqual(d.stdout.strip(), str(self.build))
+
+    def test_base_personal_mosaico_enables_apps_default_without_apps_dir(self):
+        self.write_lambda_overlay()
+        defaults_out = self.write_defaults_capture_idf()
+        p = self.board_sh("build", "mosaico")
+        self.assertEqual(p.returncode, 1, p.stdout + p.stderr)
+        defaults = defaults_out.read_text().strip().split(";")
+        self.assertBaseAppsTail(defaults)
+        d = self.board_sh("dir", "mosaico")
+        self.assertEqual(d.returncode, 0, d.stderr)
+        self.assertEqual(d.stdout.strip(), str(self.mosaico_overlay_build))
+        self.assertNotIn("-apps", d.stdout)
+
+    def test_base_personal_mosaico_keeps_apps_default_with_muse_cjk(self):
+        self.write_lambda_overlay()
+        defaults_out = self.write_defaults_capture_idf()
+        env = {**self.env, "MUSE_CJK": "1"}
+        p = self.board_sh("build", "mosaico", env=env)
+        self.assertEqual(p.returncode, 1, p.stdout + p.stderr)
+        defaults = defaults_out.read_text().strip().split(";")
+        self.assertIn("devices/sdkconfig.muse-cjk", defaults)
+        self.assertBaseAppsTail(defaults)
+        d = self.board_sh("dir", "mosaico", env=env)
+        self.assertEqual(d.returncode, 0, d.stderr)
+        self.assertEqual(d.stdout.strip(), str(self.root / "build-muse-esp-mosaico-cjk-lambda"))
+
+    def test_base_personal_mosaico_vibe2_keeps_apps_default_without_apps_dir(self):
+        self.write_lambda_overlay()
+        (self.mosaico_utils / "esp-mosaico-vibe-mode").mkdir(parents=True)
+        defaults_out = self.write_defaults_capture_idf()
+        p = self.board_sh("build", "mosaico")
+        self.assertEqual(p.returncode, 1, p.stdout + p.stderr)
+        defaults = defaults_out.read_text().strip().split(";")
+        self.assertIn("devices/sdkconfig.muse-esp-mosaico-vibe2", defaults)
+        self.assertBaseAppsTail(defaults)
+        d = self.board_sh("dir", "mosaico")
+        self.assertEqual(d.returncode, 0, d.stderr)
+        self.assertEqual(d.stdout.strip(), str(self.root / "build-muse-esp-mosaico-vibe2-lambda"))
+        self.assertNotIn("-apps", d.stdout)
+
+    def test_explicit_muse_apps_on_base_mosaico_is_idempotent(self):
+        self.write_lambda_overlay()
+        defaults_out = self.write_defaults_capture_idf()
+        env = {**self.env, "MUSE_APPS": "1"}
+        p = self.board_sh("build", "mosaico", env=env)
+        self.assertEqual(p.returncode, 1, p.stdout + p.stderr)
+        defaults = defaults_out.read_text().strip().split(";")
+        self.assertEqual(defaults.count(MUSE_APPS), 1)
+        self.assertEqual(defaults.count(STATIC_BUFFERS), 1)
+        self.assertLess(defaults.index(MUSE_APPS),
+                        defaults.index(LAMBDA_OVERLAY))
+        self.assertLess(defaults.index(LAMBDA_OVERLAY),
+                        defaults.index(STATIC_BUFFERS))
+        d = self.board_sh("dir", "mosaico", env=env)
+        self.assertEqual(d.returncode, 0, d.stderr)
+        self.assertEqual(d.stdout.strip(), str(self.root / "build-muse-esp-mosaico-apps-lambda"))
+
+    def test_non_base_mosaico_variants_stay_apps_off_by_default(self):
+        self.write_lambda_overlay()
+        self.write_device_overlay("sdkconfig.muse-esp-mosaico-camera")
+        self.write_device_overlay("sdkconfig.muse-esp-mosaico-power-test")
+        defaults_out = self.write_defaults_capture_idf()
+        cases = (
+            ("video", {"MUSE_VIDEO": "1"}, "build-muse-esp-mosaico-video-lambda"),
+            ("camera", {"MUSE_CAMERA": "1"}, "build-muse-esp-mosaico-camera-lambda"),
+            ("wakeword", {"MUSE_WAKEWORD": "1"}, "build-muse-esp-mosaico-wakeword-lambda"),
+            ("hid", {"MUSE_HID": "1"}, "build-muse-esp-mosaico-hid-lambda"),
+            ("mirror", {"MUSE_MIRROR": "1"}, "build-muse-esp-mosaico-mirror-lambda"),
+            ("bench", {"MUSE_BENCH": "1"}, "build-muse-esp-mosaico-bench-lambda"),
+            ("power-test", {"MUSE_POWER_TEST": "1"}, "build-muse-esp-mosaico-power-test-lambda"),
+        )
+        for name, extra_env, expected_dir in cases:
+            with self.subTest(name):
+                p = self.board_sh("build", "mosaico", env={**self.env, **extra_env})
+                self.assertEqual(p.returncode, 1, p.stdout + p.stderr)
+                defaults = defaults_out.read_text().strip().split(";")
+                self.assertNotIn(MUSE_APPS, defaults)
+                self.assertNotIn(STATIC_BUFFERS, defaults)
+                self.assertIn(LAMBDA_OVERLAY, defaults)
+                d = self.board_sh("dir", "mosaico", env={**self.env, **extra_env})
+                self.assertEqual(d.returncode, 0, d.stderr)
+                self.assertEqual(d.stdout.strip(), str(self.root / expected_dir))
+        # The BLE video alias is a non-base profile too (devices/sdkconfig.muse-video-ble).
+        p = self.board_sh("build", "mosaico-video")
+        self.assertEqual(p.returncode, 1, p.stdout + p.stderr)
+        defaults = defaults_out.read_text().strip().split(";")
+        self.assertIn("devices/sdkconfig.muse-video-ble", defaults)
+        self.assertNotIn(MUSE_APPS, defaults)
+        self.assertNotIn(STATIC_BUFFERS, defaults)
+
+    def test_explicit_muse_apps_on_non_base_mosaico_keeps_upstream_behavior(self):
+        self.write_lambda_overlay()
+        self.write_device_overlay("sdkconfig.muse-esp-mosaico-camera")
+        defaults_out = self.write_defaults_capture_idf()
+        env = {**self.env, "MUSE_CAMERA": "1", "MUSE_APPS": "1"}
+        p = self.board_sh("build", "mosaico", env=env)
+        self.assertEqual(p.returncode, 1, p.stdout + p.stderr)
+        defaults = defaults_out.read_text().strip().split(";")
+        self.assertEqual(defaults.count(MUSE_APPS), 1)
+        self.assertNotIn(STATIC_BUFFERS, defaults)
+        d = self.board_sh("dir", "mosaico", env=env)
+        self.assertEqual(d.returncode, 0, d.stderr)
+        self.assertEqual(d.stdout.strip(), str(self.root / "build-muse-esp-mosaico-camera-apps-lambda"))
 
     def test_personal_sdkconfig_fragment_loads_after_overlay_and_before_key(self):
         self.write_lambda_overlay()
@@ -195,7 +318,7 @@ exit 1
         p = self.board_sh("build", "mosaico")
         self.assertEqual(p.returncode, 1, p.stdout + p.stderr)
         defaults = defaults_out.read_text().strip().split(";")
-        self.assertEqual(defaults[-4:], ["devices/sdkconfig.lambda-driver", str(token), str(frag), str(key)])
+        self.assertEqual(defaults[-6:], [*BASE_APPS_TAIL, str(token), str(frag), str(key)])
         self.assertIn(f">> personal sdkconfig fragment from {frag}", p.stdout)
         self.assertIn(f">> Azure TTS key from {key}", p.stdout)
 
@@ -237,7 +360,7 @@ exit 0
         p = self.board_sh("build", "mosaico", env=env)
         self.assertEqual(p.returncode, 1, p.stdout + p.stderr)
         defaults = defaults_out.read_text().strip().split(";")
-        self.assertEqual(defaults[-2], "devices/sdkconfig.lambda-driver")
+        self.assertEqual(defaults[-4:-1], BASE_APPS_TAIL)
         self.assertEqual(os.path.realpath(defaults[-1]), os.path.realpath(custom))
         self.assertNotIn(str(default_frag), defaults)
         source = [ln for ln in p.stdout.splitlines()
@@ -249,7 +372,7 @@ exit 0
         p = self.board_sh("build", "mosaico", env={**self.env, "LAMBDA_DRIVER_FRAGMENT": ""})
         self.assertEqual(p.returncode, 1, p.stdout + p.stderr)
         defaults = defaults_out.read_text().strip().split(";")
-        self.assertEqual(defaults[-1], "devices/sdkconfig.lambda-driver")
+        self.assertBaseAppsTail(defaults)
         self.assertNotIn("personal sdkconfig fragment", p.stdout)
 
         # Non-Mosaico builds ignore the personal sdkconfig fragment.
@@ -258,6 +381,8 @@ exit 0
         self.assertEqual(p.returncode, 1, p.stdout + p.stderr)
         defaults = defaults_out.read_text().strip().split(";")
         self.assertNotIn(str(default_frag), defaults)
+        self.assertNotIn(MUSE_APPS, defaults)
+        self.assertNotIn(STATIC_BUFFERS, defaults)
         self.assertNotIn("personal sdkconfig fragment", p.stdout)
         self.assertNotIn("personal sdkconfig fragment", (self.build / "muse_build.log").read_text())
 
@@ -412,7 +537,7 @@ exit 1
         p = self.board_sh("build", "s3")
         self.assertEqual(p.returncode, 1, p.stdout + p.stderr)
         defaults = defaults_out.read_text().strip().split(";")
-        self.assertNotIn("devices/sdkconfig.lambda-driver", defaults)
+        self.assertNotIn(LAMBDA_OVERLAY, defaults)
         self.assertNotIn(str(frag), defaults)
         self.assertEqual(cfg.read_text(), kept)
         self.assertNotIn(key, p.stdout + p.stderr)

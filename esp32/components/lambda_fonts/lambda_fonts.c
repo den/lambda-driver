@@ -24,8 +24,6 @@ LV_FONT_DECLARE(lambda_font_latin_16)
 LV_FONT_DECLARE(lambda_font_latin_20)
 LV_FONT_DECLARE(lambda_font_tc_16)
 LV_FONT_DECLARE(lambda_font_tc_20)
-LV_FONT_DECLARE(lambda_font_jp_16)
-LV_FONT_DECLARE(lambda_font_jp_20)
 LV_FONT_DECLARE(lambda_font_thai_16)
 LV_FONT_DECLARE(lambda_font_thai_20)
 
@@ -34,7 +32,7 @@ LV_FONT_DECLARE(muse_font_emoji_16)
 #endif
 
 #define SIZES 2
-#define SCRIPTS 4   /* LATIN, TC, JP, THAI */
+#define SCRIPTS 3   /* LATIN, TC, THAI */
 #define TAG "lambda_fonts"
 
 typedef struct {
@@ -44,7 +42,7 @@ typedef struct {
 /* One normalized Latin primary per size and script classification, plus the
  * script-only chains that follow it. Each chain is linear, never cyclic. */
 static wrapper_t s_heads[SIZES][SCRIPTS];
-static wrapper_t s_chains[SIZES][3][3];   /* [size][primary TC/JP/TH][position] */
+static wrapper_t s_chains[SIZES][2][2];   /* [size][primary TC/THAI][position] */
 static int s_line_height[SIZES];
 static int s_base_line[SIZES];
 static bool s_ready;
@@ -56,7 +54,7 @@ static lv_font_t s_emoji[SIZES];
  * existing fallback). The chain copy cache is separate because one chain can
  * be shared by many primaries. On exhaustion the shared Noto chain is
  * returned, never the unwrapped primary. */
-#define LABEL_CHAIN_NODES 4   /* three script fonts, plus normalised emoji */
+#define LABEL_CHAIN_NODES 3   /* two script fonts, plus normalised emoji */
 #define LABEL_CHAIN_COPIES 12
 #define LABEL_FONT_COPIES 32
 
@@ -83,8 +81,8 @@ static lambda_fonts_size_t s_pager_size = {.px = 16, .scale = 1};
 static const lv_font_t *raw_font(int size, lambda_fonts_script_t script)
 {
     static const lv_font_t *const FONTS[SIZES][SCRIPTS] = {
-        { &lambda_font_latin_16, &lambda_font_tc_16, &lambda_font_jp_16, &lambda_font_thai_16 },
-        { &lambda_font_latin_20, &lambda_font_tc_20, &lambda_font_jp_20, &lambda_font_thai_20 },
+        { &lambda_font_latin_16, &lambda_font_tc_16, &lambda_font_thai_16 },
+        { &lambda_font_latin_20, &lambda_font_tc_20, &lambda_font_thai_20 },
     };
     return FONTS[size][script];
 }
@@ -118,10 +116,9 @@ void lambda_fonts_init(void)
         s_emoji[size].fallback = NULL;
 #endif
     }
-    static const int ORDER[3][3] = {
-        { LAMBDA_FONTS_SCRIPT_TC, LAMBDA_FONTS_SCRIPT_JP, LAMBDA_FONTS_SCRIPT_THAI },
-        { LAMBDA_FONTS_SCRIPT_JP, LAMBDA_FONTS_SCRIPT_TC, LAMBDA_FONTS_SCRIPT_THAI },
-        { LAMBDA_FONTS_SCRIPT_THAI, LAMBDA_FONTS_SCRIPT_TC, LAMBDA_FONTS_SCRIPT_JP },
+    static const int ORDER[2][2] = {
+        { LAMBDA_FONTS_SCRIPT_TC, LAMBDA_FONTS_SCRIPT_THAI },
+        { LAMBDA_FONTS_SCRIPT_THAI, LAMBDA_FONTS_SCRIPT_TC },
     };
     for (int size = 0; size < SIZES; size++) {
         copy_normalized(&s_heads[size][LAMBDA_FONTS_SCRIPT_LATIN].font,
@@ -129,16 +126,14 @@ void lambda_fonts_init(void)
 #if CONFIG_MUSE_EMOJI
         s_heads[size][LAMBDA_FONTS_SCRIPT_LATIN].font.fallback = &s_emoji[size];
 #endif
-        for (int primary = 0; primary < 3; primary++) {
-            for (int pos = 0; pos < 3; pos++) {
+        for (int primary = 0; primary < 2; primary++) {
+            for (int pos = 0; pos < 2; pos++) {
                 copy_normalized(&s_chains[size][primary][pos].font,
                                 raw_font(size, (lambda_fonts_script_t)ORDER[primary][pos]), size);
             }
-            for (int pos = 0; pos < 2; pos++) {
-                s_chains[size][primary][pos].font.fallback = &s_chains[size][primary][pos + 1].font;
-            }
+            s_chains[size][primary][0].font.fallback = &s_chains[size][primary][1].font;
 #if CONFIG_MUSE_EMOJI
-            s_chains[size][primary][2].font.fallback = &s_emoji[size];
+            s_chains[size][primary][1].font.fallback = &s_emoji[size];
 #endif
             lambda_fonts_script_t script = (lambda_fonts_script_t)(primary + 1);
             copy_normalized(&s_heads[size][script].font,
@@ -281,13 +276,11 @@ lambda_fonts_scripts_t lambda_fonts_scan_n(const char *text, size_t len)
 
 static lambda_fonts_script_t classify_scripts(lambda_fonts_scripts_t found)
 {
-    if (found.kana) {
-        return LAMBDA_FONTS_SCRIPT_JP;
-    }
     if (found.thai) {
         return LAMBDA_FONTS_SCRIPT_THAI;
     }
     if (found.cjk || found.han) {
+        /* Kana is CJK too; TC covers kana and common Japanese forms. */
         return LAMBDA_FONTS_SCRIPT_TC;
     }
     return LAMBDA_FONTS_SCRIPT_LATIN;
@@ -323,9 +316,6 @@ const lv_font_t *lambda_fonts_resolve_words(int count, lambda_fonts_word_t word,
         found.kana |= sc.kana;
         found.thai |= sc.thai;
         found.cjk |= sc.cjk;
-        if (found.kana) {
-            break;
-        }
     }
     return lambda_fonts_resolve_scripts(found, px);
 }

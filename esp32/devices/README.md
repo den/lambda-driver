@@ -928,11 +928,25 @@ edge (`no_ring`): the panel is square.
   `nvs` at 2 MB and the app in `ota_0` after it. Vibe Mode 0.2 sits in
   `vibe_mode` (app/test) and installs into `main_app`:
   `partitions_mosaico_vibe2.csv`, whose header says which of its offsets Vibe
-  Mode depends on. Never flash with esptool or
+  Mode depends on. Both tables append LittleFS `apps` (2 MiB) and `files`
+  (remaining space to 16 MiB) after `mg_queue`, keeping every existing offset,
+  size and the 6 MiB app slot. Existing owner-data wipe removes both on owner
+  change. Never flash with esptool or
   `idf.py flash`: they write the app over Vibe Mode. ESP-IDF's size check also
   measures the app against `factory` (1.75 MB) and warns when it doesn't fit;
   Muse never writes that slot, so `board.sh` checks the app against `ota_0`
   of the table the build used itself and stops only if it doesn't fit there.
+- **WebAssembly apps:** the base Personal Mosaico build enables
+  `CONFIG_MUSE_WASM_APPS` by default without `MUSE_APPS=1`; non-base profiles
+  stay apps-off unless explicitly requested, and `MUSE_APPS=1` remains
+  idempotent with its `-apps` build directory. Apps stay off at runtime until
+  Run apps is turned on in Settings or the menu. The Personal build module
+  owns the apps overlay and its apps-only static-buffers overlay, excludes
+  `CONFIG_MUSE_STACKS_IN_PSRAM`, and keeps the existing `-lambda` directory.
+  See
+  [`docs/adr/0004-default-webassembly-apps-personal-mosaico.md`](../docs/adr/0004-default-webassembly-apps-personal-mosaico.md)
+  for overlay order, profile exclusions, partitions and the clean-build note
+  for an older generated `sdkconfig`.
 - **Install:** `tools/muse/board.sh build mosaico` also makes an ESP-Iris
   System Update bundle, and `tools/muse/board.sh flash mosaico` installs it
   with Espressif's `mosaico.py iris system-update` (from the esp-mosaico-vibe
@@ -1146,7 +1160,7 @@ board's overlays, in order:
 | Waveshare S3 1.43 | `esp32s3` | [`devices/sdkconfig.muse`](sdkconfig.muse), [`devices/sdkconfig.muse-waveshare-s3-143`](sdkconfig.muse-waveshare-s3-143) | `tools/muse/board.sh build 143` |
 | LilyGO 1.75 AMOLED | `esp32s3` | [`devices/sdkconfig.muse`](sdkconfig.muse), [`devices/sdkconfig.muse-lilygo-s3-amoled-175`](sdkconfig.muse-lilygo-s3-amoled-175) | `tools/muse/board.sh build lilygo175` |
 | LilyGO T-Embed CC1101 | `esp32s3` | [`devices/sdkconfig.muse`](sdkconfig.muse), [`devices/sdkconfig.muse-lilygo-t-embed-cc1101`](sdkconfig.muse-lilygo-t-embed-cc1101) | `tools/muse/board.sh build tembed-cc1101` |
-| Espressif ESP-Mosaico (experimental) | `esp32s31` | [`devices/sdkconfig.muse`](sdkconfig.muse), [`devices/sdkconfig.muse-esp-mosaico`](sdkconfig.muse-esp-mosaico), [`devices/sdkconfig.muse-esp-mosaico-iris`](sdkconfig.muse-esp-mosaico-iris); video adds [`devices/sdkconfig.muse-video`](sdkconfig.muse-video), the camera [`devices/sdkconfig.muse-esp-mosaico-camera`](sdkconfig.muse-esp-mosaico-camera) | `tools/muse/board.sh build mosaico`; video: `MUSE_VIDEO=1 tools/muse/board.sh build mosaico`; camera: `MUSE_CAMERA=1 tools/muse/board.sh build mosaico` |
+| Espressif ESP-Mosaico (experimental) | `esp32s31` | [`devices/sdkconfig.muse`](sdkconfig.muse), [`devices/sdkconfig.muse-esp-mosaico`](sdkconfig.muse-esp-mosaico), [`devices/sdkconfig.muse-esp-mosaico-iris`](sdkconfig.muse-esp-mosaico-iris); base Personal build also loads [`devices/sdkconfig.muse-apps`](sdkconfig.muse-apps) and [`devices/sdkconfig.lambda-driver-apps-static-buffers`](sdkconfig.lambda-driver-apps-static-buffers); video adds [`devices/sdkconfig.muse-video`](sdkconfig.muse-video), the camera [`devices/sdkconfig.muse-esp-mosaico-camera`](sdkconfig.muse-esp-mosaico-camera) | `tools/muse/board.sh build mosaico`; video: `MUSE_VIDEO=1 tools/muse/board.sh build mosaico`; camera: `MUSE_CAMERA=1 tools/muse/board.sh build mosaico` |
 | Waveshare S3 2.06 | `esp32s3` | [`devices/sdkconfig.muse`](sdkconfig.muse), [`devices/sdkconfig.muse-waveshare-s3-206`](sdkconfig.muse-waveshare-s3-206) | `tools/muse/board.sh build s3-206` |
 | Waveshare S3 1.43C | `esp32s3` | [`devices/sdkconfig.muse`](sdkconfig.muse), [`devices/sdkconfig.muse-waveshare-s3-143c`](sdkconfig.muse-waveshare-s3-143c) | `tools/muse/board.sh build 143c` |
 | OSTB EchoEar-2ST (experimental) | `esp32s3` | [`devices/sdkconfig.muse`](sdkconfig.muse), [`devices/sdkconfig.muse-ostb-echoear-2st`](sdkconfig.muse-ostb-echoear-2st) | `tools/muse/board.sh build ostb-echoear-2st` |
@@ -1240,10 +1254,16 @@ Latin-1 only.
 On the fork's Personal Mosaico build,
 [`devices/sdkconfig.lambda-driver`](sdkconfig.lambda-driver) enables
 `CONFIG_LAMBDA_FONTS_ENABLE`: the `components/lambda_fonts/` Noto Sans Medium
-set supplies Latin, Traditional Chinese, Japanese and Thai at 16 and 20 px,
-and the old Unifont/Noto Sans SC CJK fonts are not linked even when `MUSE_CJK=1`
-adds `sdkconfig.muse-cjk`. A build without Lambda fonts keeps the Unifont
-behavior above unchanged.
+set supplies Latin, Traditional Chinese and Thai at 16 and 20 px, and the old
+Unifont/Noto Sans SC CJK fonts are not linked even when `MUSE_CJK=1` adds
+`sdkconfig.muse-cjk`. Japanese fonts were dropped to keep room in the 6 MiB
+app slot for the default apps build; kana and Japanese text resolve through
+Traditional Chinese, with the shinjitai limitation documented in
+[the component README](components/lambda_fonts/README.md) and
+[ADR 0003](../docs/adr/0003-lambda-noto-font-set.md). A build without Lambda
+fonts keeps the Unifont behavior above unchanged. The base Personal Mosaico
+build also enables WebAssembly apps by default; see the Mosaico section above
+and [`docs/adr/0004-default-webassembly-apps-personal-mosaico.md`](../docs/adr/0004-default-webassembly-apps-personal-mosaico.md).
 
 ## Waveshare ESP32-S3-Touch-AMOLED-1.75C motion controls
 
