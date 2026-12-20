@@ -18,7 +18,8 @@ limitations under the License.
 
 Small WebAssembly apps that Muse can run on a gadget's screen with `app.run`,
 or install with `app.install` for the user to open from the gadget's launcher
-(Apps, in Settings), on boards built with `MUSE_APPS=1` (see [the component instructions](../AGENTS.md)). An
+(Apps, in Settings), on boards built with apps (`MUSE_APPS=1`, or by default on
+the base Personal Mosaico build; see [the component instructions](../AGENTS.md)). An
 app builds its screen from LVGL widgets, gets the buttons and touch, follows
 the chat, reads files on Muse's VM, keeps state there, and uses the gadget's
 sensors and other devices.
@@ -105,8 +106,9 @@ foreground, with no sound or Muse VM timer integration.
 especially on boards short of internal RAM. It trades about 17 KB of PSRAM
 for internal headroom; the StopWatch needed it for reliable live control
 registration in our test. See the [firmware memory recommendation](../AGENTS.md#recommended-memory-setting-for-apps-firmware)
-for the defaults fragment and trade-offs. This is not enabled automatically
-and does not change apps-off builds.
+for the defaults fragment and trade-offs. This is not enabled automatically on
+most builds; the base Personal Mosaico build loads its tracked apps-only
+static-buffers overlay, and apps-off builds remain unchanged.
 
 `build.py` compiles with [wasi-sdk](https://github.com/WebAssembly/wasi-sdk/releases)
 (set `WASI_SDK`), or with Zig's clang from the `ziglang` package of the Python
@@ -185,7 +187,8 @@ not; then it checks `app.status` and `app.logs` and fixes what went wrong.
 Once it works, Muse installs it (`app.install`) so it stays in the launcher;
 "install it" in the request says so up front. If an app stops later the
 gadget shows `APP STOPPED` (or the launcher says so) and keeps the reason,
-for Muse to ask about. A gadget only runs apps when it's built with `MUSE_APPS=1`.
+for Muse to ask about. A gadget only runs apps when it's built with apps
+(`MUSE_APPS=1`, or by default on the base Personal Mosaico build).
 
 After changing `gadget.h` (through `api/api.json` and `api/gen_api.py`),
 `build.py` or `hello.c`, run `python3 components/muse_apps/sdk/muse_brief.py` to update their
