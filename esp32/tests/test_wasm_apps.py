@@ -33,6 +33,9 @@ import unittest
 ROOT = Path(__file__).resolve().parents[1]
 APPS = ROOT / "components/muse_apps/sdk"
 COMPONENT = ROOT / "components/muse_apps"
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from host_wamr import pin as wamr_pin  # noqa: E402
+
 EXAMPLES = ["components/muse_apps/sdk/examples/hello.c", "components/muse_apps/sdk/examples/stopwatch.c", "components/muse_apps/sdk/examples/chat.c", "components/muse_apps/sdk/examples/dashboard.c",
             "components/muse_apps/sdk/examples/canvas_effects.c", "components/muse_apps/sdk/examples/timer.c",
             "components/muse_apps/sdk/examples/orientation_test.c",
@@ -103,11 +106,13 @@ class WasmAppsTest(unittest.TestCase):
     def test_component_is_optional(self):
         manifest = read("components/muse_apps/idf_component.yml")
         # WAMR 2.4.6 or later: earlier fast-interpreter loaders overflow
-        # (CVE-2026-54912, CVE-2025-64713).
+        # (CVE-2026-54912, CVE-2025-64713). The wrapper pin is the single
+        # source for the upstream version and commit.
+        p = wamr_pin()
         wamr = block(manifest, "  wasm-micro-runtime:", "rules:")
         self.assertIn("git: https://github.com/bytecodealliance/wasm-micro-runtime.git", wamr)
-        self.assertIn("version: 0fa421193212b3fb45c7f59ec53662cc2851fcc7", wamr)
-        self.assertIn("# WAMR-2.4.6", wamr)
+        self.assertIn(f"version: {p.commit}", wamr)
+        self.assertIn(f"# WAMR-{p.version}", wamr)
         self.assertNotIn("espressif/wasm-micro-runtime", manifest)
 
     def test_apps_are_installed_on_the_gadget(self):

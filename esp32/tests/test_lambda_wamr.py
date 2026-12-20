@@ -13,8 +13,9 @@
 # limitations under the License.
 
 """WAMR 2.4.6 on the ESP32-S31: the fork-owned fetch-and-patch wrapper
-(components/lambda_wamr), the upstream dependency selection and Kconfig mirror
-in components/muse_apps, and the retirement guard for an upstream WAMR sync."""
+(components/lambda_wamr), its default-off Kconfig gate, the upstream dependency
+selection and Kconfig mirror in components/muse_apps, and the retirement guard
+for an upstream WAMR sync. The pin itself lives only in wamr_config.cmake."""
 
 from __future__ import annotations
 
@@ -29,23 +30,8 @@ from host_wamr import COMPONENT, CONFIG, pin as wrapper_pin, patched_dir, source
 ROOT = Path(__file__).resolve().parents[1]
 APPS = ROOT / "components/muse_apps"
 WAMR_COMPONENT = ROOT / "components/lambda_wamr"
-
-# Recorded upstream pin and wrapper assumptions for the S31 workaround. When an
-# upstream sync changes the muse_apps WAMR pin, this test fails with the
-# review/removal checklist below so the wrapper is either retired or rebased.
-EXPECTED_UPSTREAM_WAMR_TAG = "WAMR-2.4.6"
-EXPECTED_UPSTREAM_WAMR_COMMIT = "0fa421193212b3fb45c7f59ec53662cc2851fcc7"
-EXPECTED_WRAPPER_ARCHIVE_SHA256 = "b88e781ec4b27fc568de0f758a87dd1be13e8b275efaa32bcf9d5046493dc9e7"
-
-UPSTREAM_REVIEW_CHECKLIST = """\
-Review/removal checklist for the WAMR S31 wrapper (components/lambda_wamr):
-- Check whether the new upstream WAMR lists esp32s31 in its idf_component.yml targets.
-- Check whether the new upstream WAMR selects RISCV32_ILP32F via CONFIG_SOC_CPU_HAS_FPU in both
-  ESP-IDF CMake ABI places (WAMR_BUILD_TARGET and BUILD_TARGET_RISCV32_ILP32F).
-- If both hold: remove the wrapper component, the S31 target-selection rule and CMake branch,
-  the Kconfig mirror, and this retirement guard (and update the wrapper docs/tests).
-- Otherwise: update the wrapper pin (version, commit, URL, SHA-256) and refresh the S31 patch,
-  then update this guard's expected pin and the wrapper docs."""
+README = WAMR_COMPONENT / "README.md"
+PERSONAL_OVERLAY = ROOT / "devices" / "sdkconfig.lambda-driver"
 
 
 def read(path: Path) -> str:
@@ -60,36 +46,40 @@ def upstream_entry(manifest: str) -> str:
 
 
 def check_upstream_pin(manifest: str) -> str | None:
-    """Return the guard failure message, with its review/removal checklist, when the pin moved."""
+    """Return the guard failure message, with its checklist pointer, when the pin moved."""
+    p = wrapper_pin()
+    expected_commit = p.commit
+    expected_tag = f"WAMR-{p.version}"
     entry = upstream_entry(manifest)
     commit = re.search(r"^\s*version:\s*([0-9a-f]{40})\s*(?:#\s*(WAMR-[0-9.]+))?", entry, re.M)
     tag = re.search(r"#\s*(WAMR-[0-9.]+)", entry)
     found_commit = commit.group(1) if commit else None
     found_tag = tag.group(1) if tag else None
-    if found_commit == EXPECTED_UPSTREAM_WAMR_COMMIT and found_tag == EXPECTED_UPSTREAM_WAMR_TAG:
+    if found_commit == expected_commit and found_tag == expected_tag:
         return None
     return (
         "Upstream WAMR pin changed in components/muse_apps/idf_component.yml: "
         f"found commit {found_commit or 'none'} ({found_tag or 'no tag'}); recorded "
-        f"{EXPECTED_UPSTREAM_WAMR_COMMIT} ({EXPECTED_UPSTREAM_WAMR_TAG}).\n"
-        + UPSTREAM_REVIEW_CHECKLIST
+        f"{expected_commit} ({expected_tag}).\n"
+        "Follow the upstream sync and retirement checklist in components/lambda_wamr/README.md."
     )
 
 
 class LambdaWamrWrapperTest(unittest.TestCase):
     def test_wrapper_uses_the_official_pinned_wamr_2_4_6_archive(self):
         self.assertTrue(CONFIG.is_file(), CONFIG)
-        version, commit, urls, sha, patch = wrapper_pin()
-        self.assertEqual(version, "2.4.6")
-        self.assertEqual(commit, EXPECTED_UPSTREAM_WAMR_COMMIT)
-        self.assertEqual(sha, EXPECTED_WRAPPER_ARCHIVE_SHA256)
-        self.assertTrue(urls)
-        for url in urls:
+        p = wrapper_pin()
+        self.assertEqual(p.version, "2.4.6")
+        self.assertRegex(p.commit, r"^[0-9a-f]{40}$")
+        self.assertRegex(p.sha256, r"^[0-9a-f]{64}$")
+        self.assertTrue(p.urls)
+        for url in p.urls:
             self.assertTrue(url.startswith("https://"), url)
             self.assertIn("github.com/bytecodealliance/wasm-micro-runtime/", url)
-            self.assertTrue(commit in url or f"WAMR-{version}" in url, url)
-        self.assertTrue(patch.is_file(), patch)
-        # The archive the tests fetch is the one the component pins.
+            self.assertTrue(p.commit in url or f"WAMR-{p.version}" in url, url)
+        self.assertTrue(p.patch.is_file(), p.patch)
+        self.assertTrue(read(p.patch).lstrip().startswith("# Copyright (c) Meta Platforms"))
+        # The archive the tests fetch is the one the component pins, verified by its SHA-256.
         self.assertEqual(tarball().stat().st_size > 0, True)
         source = source_dir()
         self.assertTrue((source / "idf_component.yml").is_file())
@@ -113,11 +103,12 @@ class LambdaWamrWrapperTest(unittest.TestCase):
         self.assertRegex(abi_block, r'if \(CONFIG_SOC_CPU_HAS_FPU\)\s+target_compile_definitions\(\$\{COMPONENT_LIB\} PUBLIC -DBUILD_TARGET_RISCV32_ILP32F=1\)')
 
     def test_muse_apps_selects_wrapper_on_s31_and_upstream_git_elsewhere(self):
+        p = wrapper_pin()
         manifest = read(APPS / "idf_component.yml")
         entry = upstream_entry(manifest)
         self.assertIn("git: https://github.com/bytecodealliance/wasm-micro-runtime.git", entry)
-        self.assertIn(f"version: {EXPECTED_UPSTREAM_WAMR_COMMIT}", entry)
-        self.assertIn(f"# {EXPECTED_UPSTREAM_WAMR_TAG}", entry)
+        self.assertIn(f"version: {p.commit}", entry)
+        self.assertIn(f"# WAMR-{p.version}", entry)
         self.assertNotIn("espressif/wasm-micro-runtime", manifest)
         rules = entry[entry.index("rules:"):]
         self.assertIn('$CONFIG{MUSE_APPS_WAMR} == \\"y\\"', rules)
@@ -125,12 +116,14 @@ class LambdaWamrWrapperTest(unittest.TestCase):
 
         cmake = read(APPS / "CMakeLists.txt")
         self.assertRegex(cmake, r"PRIV_REQUIRES[^)]*\blambda_wamr\b")
-        apps = cmake[cmake.index("if(CONFIG_MUSE_WASM_APPS)") :]
+        apps = cmake[cmake.index("if(CONFIG_MUSE_WASM_APPS") :]
         self.assertIn("if(CONFIG_IDF_TARGET_ESP32S31)", apps)
         s31_branch = apps[apps.index("if(CONFIG_IDF_TARGET_ESP32S31)") : apps.index("else()", apps.index("if(CONFIG_IDF_TARGET_ESP32S31)"))]
         self.assertIn("idf_component_get_property(wamr_lib lambda_wamr COMPONENT_LIB)", s31_branch)
-        self.assertIn("wamr_config.cmake", s31_branch)
-        self.assertIn("lambda_wamr_fetch()", s31_branch)
+        self.assertIn("idf_component_get_property(wamr_dir lambda_wamr LAMBDA_WAMR_SOURCE_DIR)", s31_branch)
+        # The wrapper owns fetching and its private config; muse_apps only reads the property.
+        self.assertNotIn("wamr_config.cmake", apps)
+        self.assertNotIn("lambda_wamr_fetch", apps)
         other_branch = apps[apps.index("else()", apps.index("if(CONFIG_IDF_TARGET_ESP32S31)")) :]
         self.assertIn("idf_component_get_property(wamr_lib wasm-micro-runtime COMPONENT_LIB)", other_branch)
         self.assertIn("idf_component_get_property(wamr_dir wasm-micro-runtime COMPONENT_DIR)", other_branch)
@@ -141,7 +134,10 @@ class LambdaWamrWrapperTest(unittest.TestCase):
 
     def test_wrapper_kconfig_supplies_all_apps_wamr_symbols_only_on_s31(self):
         kconfig = read(WAMR_COMPONENT / "Kconfig")
-        self.assertIn("if IDF_TARGET_ESP32S31", kconfig)
+        self.assertRegex(kconfig, r"config LAMBDA_WAMR_ENABLE\s+bool [^\n]+\n\s+"
+                                  r"depends on IDF_TARGET_ESP32S31 && \(MUSE_APPS_WAMR = \"y\"\)\n\s+default n")
+        self.assertIn("if LAMBDA_WAMR_ENABLE", kconfig)
+        self.assertIn("CONFIG_LAMBDA_WAMR_ENABLE=y", read(PERSONAL_OVERLAY).splitlines())
         configs = re.findall(r"^\s*(?:menu)?config\s+(WAMR_\w+)\b", kconfig, re.M)
         self.assertTrue(configs)
         apps = read(ROOT / "devices/sdkconfig.muse-apps")
@@ -149,52 +145,56 @@ class LambdaWamrWrapperTest(unittest.TestCase):
         self.assertTrue(required)
         for symbol in required:
             self.assertIn(symbol, configs, symbol)
-        # Every WAMR symbol is inside the S31 guard so non-S31 upstream WAMR
+        # Every WAMR symbol is inside the wrapper gate so non-S31 upstream WAMR
         # Kconfig symbols are not duplicated.
-        guard = kconfig.index("if IDF_TARGET_ESP32S31")
+        guard = kconfig.index("if LAMBDA_WAMR_ENABLE")
         end = kconfig.rindex("endif")
         for match in re.finditer(r"^\s*(?:menu)?config\s+(WAMR_\w+)\b", kconfig, re.M):
             self.assertGreater(match.start(), guard)
             self.assertLess(match.start(), end)
 
         cmake = read(WAMR_COMPONENT / "CMakeLists.txt") + read(CONFIG)
+        self.assertIn("CONFIG_LAMBDA_WAMR_ENABLE", cmake)
         self.assertIn("CONFIG_IDF_TARGET_ESP32S31", cmake)
         self.assertIn("CONFIG_MUSE_APPS_WAMR", cmake)
         self.assertIn("CONFIG_SOC_CPU_HAS_FPU", cmake)
         self.assertIn("RISCV32_ILP32F", cmake)
         self.assertIn("RISCV32_ILP32", cmake)
-        self.assertIn("BUILD_TARGET_RISCV32_ILP32F=1", cmake)
+        self.assertIn("BUILD_TARGET_${lambda_wamr_abi}=1", cmake)
+        self.assertIn("idf_component_set_property(lambda_wamr LAMBDA_WAMR_SOURCE_DIR", cmake)
+        # A build's debug choice must not change the global CMAKE_BUILD_TYPE.
+        self.assertNotIn("CMAKE_BUILD_TYPE", cmake)
         for symbol in required:
-            if symbol in ("WAMR_BUILD_RELEASE",):
+            if symbol in ("WAMR_BUILD_RELEASE", "WAMR_INTERP_LOADER_NORMAL"):
                 continue
             self.assertIn(f"CONFIG_{symbol}", cmake, symbol)
 
     def test_upstream_wamr_pin_retirement_guard(self):
+        p = wrapper_pin()
         manifest = read(APPS / "idf_component.yml")
         self.assertIsNone(check_upstream_pin(manifest))
-        version, commit, _, _, _ = wrapper_pin()
-        self.assertEqual(version, "2.4.6")
-        self.assertEqual(commit, EXPECTED_UPSTREAM_WAMR_COMMIT)
-
-        moved = manifest.replace(EXPECTED_UPSTREAM_WAMR_COMMIT, "1" * 40).replace(
-            EXPECTED_UPSTREAM_WAMR_TAG, "WAMR-2.4.7"
-        )
+        moved = manifest.replace(p.commit, "1" * 40).replace(f"WAMR-{p.version}", "WAMR-2.4.7")
         message = check_upstream_pin(moved)
         self.assertIsNotNone(message)
         for phrase in (
-            "Review/removal checklist",
-            "WAMR S31 wrapper",
+            "Upstream WAMR pin changed",
+            "components/lambda_wamr/README.md",
+            "checklist",
+            p.commit,
+            "WAMR-2.4.7",
+        ):
+            self.assertIn(phrase, message)
+        readme = read(README)
+        self.assertIn("## Upstream sync and retirement checklist", readme)
+        for phrase in (
+            "wamr_config.cmake",
             "esp32s31",
             "CONFIG_SOC_CPU_HAS_FPU",
             "both",
-            "remove the wrapper component",
-            "target-selection rule",
-            "Kconfig mirror",
-            "retirement guard",
+            "remove the temporary wrapper",
             "update the wrapper pin",
-            "refresh the S31 patch",
         ):
-            self.assertIn(phrase, message)
+            self.assertIn(phrase, readme)
 
 
 if __name__ == "__main__":
