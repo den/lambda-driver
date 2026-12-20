@@ -21,6 +21,8 @@
  *   lambda_fonts_harness compact   - compact band and full-screen replies
  *   lambda_fonts_harness long      - tall compact long layout
  *   lambda_fonts_harness latest    - Latest Reply page and unchanged UI fonts
+ *   lambda_fonts_harness labels    - label fallback wrapping
+ *   lambda_fonts_harness app       - cached app UI font wrapper
  *   lambda_fonts_harness subs      - Live call subtitle band, wrapping and
  *                                    manual glyph compositor
  */
@@ -886,6 +888,107 @@ static void test_labels(void)
     printf("labels: unchanged Latin primary fonts and CJK fallback wrapping/fit OK\n");
 }
 
+static void test_app(void)
+{
+    lv_init();
+    assert(lambda_fonts_app_font(NULL, 14) == NULL);
+    assert(lambda_fonts_app_font(NULL, 20) == NULL);
+
+    const lv_font_t *chain16 = lambda_fonts_script_chain(SAMPLE_TC, 16);
+    const lv_font_t *chain20 = lambda_fonts_script_chain(SAMPLE_TC, 20);
+    assert(chain16 && chain20 && chain16 != chain20);
+
+    const lv_font_t *w14 = lambda_fonts_app_font(&lv_font_montserrat_14, 14);
+    assert(w14 && w14 != &lv_font_montserrat_14);
+    assert(w14->line_height == lv_font_get_line_height(&lv_font_montserrat_14));
+    assert(w14->base_line == lv_font_montserrat_14.base_line);
+    assert(w14->fallback == chain16);
+    assert(lambda_fonts_app_font(&lv_font_montserrat_14, 14) == w14);
+    assert(lambda_fonts_app_font(&lv_font_montserrat_14, 19) == w14);
+
+    const lv_font_t *w14_20 = lambda_fonts_app_font(&lv_font_montserrat_14, 20);
+    assert(w14_20 && w14_20 != w14);
+    assert(w14_20->line_height == lv_font_get_line_height(&lv_font_montserrat_14));
+    assert(w14_20->base_line == lv_font_montserrat_14.base_line);
+    assert(w14_20->fallback == chain20);
+    assert(lambda_fonts_app_font(&lv_font_montserrat_14, 48) == w14_20);
+
+    const lv_font_t *w16 = lambda_fonts_app_font(&lv_font_montserrat_16, 16);
+    const lv_font_t *w20 = lambda_fonts_app_font(&lv_font_montserrat_20, 20);
+    const lv_font_t *w28 = lambda_fonts_app_font(&lv_font_montserrat_28, 28);
+    assert(w16 && w16->fallback == chain16);
+    assert(w20 && w20->fallback == chain20);
+    assert(w28 && w28->fallback == chain20);
+    assert(w16->line_height == lv_font_get_line_height(&lv_font_montserrat_16));
+    assert(w20->line_height == lv_font_get_line_height(&lv_font_montserrat_20));
+    assert(w28->line_height == lv_font_get_line_height(&lv_font_montserrat_28));
+    assert(w16->base_line == lv_font_montserrat_16.base_line);
+    assert(w20->base_line == lv_font_montserrat_20.base_line);
+    assert(w28->base_line == lv_font_montserrat_28.base_line);
+
+    static const char *const MIXED = "Muse 你好，今日抽邊張牌？ สวัสดีครับ";
+    const struct {
+        const lv_font_t *font;
+        const lv_font_t *chain;
+        int px;
+    } WRAPPED[] = {
+        { w14, chain16, 16 },
+        { w16, chain16, 16 },
+        { w20, chain20, 20 },
+        { w28, chain20, 20 },
+    };
+    for (size_t i = 0; i < sizeof(WRAPPED) / sizeof(WRAPPED[0]); i++) {
+        const lv_font_t *f = WRAPPED[i].font;
+        const lv_font_t *chain = WRAPPED[i].chain;
+        int px = WRAPPED[i].px;
+        check_wrapped_glyphs(f, MIXED);
+        assert(resolved_for(f, 'H') == (uintptr_t)f);
+        assert(resolved_for(f, 0x4F60) == (uintptr_t)chain);          /* 你 */
+        assert(resolved_for(f, 0x908A) == (uintptr_t)chain);          /* 邊 */
+        assert(resolved_for(f, 0x0E2A) == (uintptr_t)chain->fallback);   /* ส */
+        lv_font_glyph_dsc_t g;
+        assert(lv_font_get_glyph_dsc(f, &g, 0x4F60, 0));
+        assert(g.resolved_font && g.resolved_font->line_height == lambda_fonts_line_height(px));
+        assert(g.resolved_font->base_line == lambda_fonts_resolve("", px)->base_line);
+    }
+
+    /* Real LVGL bitmap decoding for a Latin, Chinese and Thai glyph through
+     * the wrapper. */
+    lv_draw_buf_t *draw_buf = lv_draw_buf_create(32, 32, LV_COLOR_FORMAT_A8, 0);
+    assert(draw_buf);
+    static const uint32_t GLYPHS[] = { 'H', 0x4F60, 0x0E2A };
+    for (size_t i = 0; i < sizeof(GLYPHS) / sizeof(GLYPHS[0]); i++) {
+        lv_font_glyph_dsc_t g;
+        assert(lv_font_get_glyph_dsc(w16, &g, GLYPHS[i], 0));
+        assert(!g.is_placeholder && g.box_w > 0 && g.box_h > 0);
+        assert(lv_font_get_glyph_bitmap(&g, draw_buf) != NULL);
+        lv_font_glyph_release_draw_data(&g);
+    }
+    lv_draw_buf_destroy(draw_buf);
+
+    /* The cache keeps at most eight wrappers; once full, lookups return the
+     * shared TC->Thai chain head, never the bare primary. */
+    for (int i = 0; i < 64; i++) {
+        dummies[i].get_glyph_dsc = dummy_get_glyph_dsc;
+    }
+    bool exhausted = false;
+    for (int i = 0; i < 64; i++) {
+        const lv_font_t *f = lambda_fonts_app_font(&dummies[i], 16);
+        assert(f != &dummies[i]);
+        if (f == chain16) {
+            assert(resolved_for(f, 0x4F60) == (uintptr_t)chain16);
+            exhausted = true;
+            break;
+        }
+        assert(f->fallback == chain16);
+        assert(resolved_for(f, 0x4F60) == (uintptr_t)chain16);
+    }
+    assert(exhausted);
+
+    lv_deinit();
+    printf("app: cached wrapper identity, size chains, metrics and glyphs OK\n");
+}
+
 static void test_subs(void)
 {
     muse_board_t board = *sim_board_get();
@@ -1092,6 +1195,8 @@ int main(int argc, char **argv)
         test_latest();
     } else if (!strcmp(argv[1], "labels")) {
         test_labels();
+    } else if (!strcmp(argv[1], "app")) {
+        test_app();
     } else if (!strcmp(argv[1], "subs")) {
         test_subs();
     } else {
