@@ -604,7 +604,8 @@ menu "Muse"
             Call subtitles fall back to it too. Takes about 1.2 MB of
             flash. Without it those characters show as boxes,
             and the subtitles' capabilities say Latin-1 only, so a client
-            sends no CJK.
+            sends no CJK. Ignored (and not linked) when
+            CONFIG_LAMBDA_FONTS_ENABLE supplies the CJK fonts.
 
     config MUSE_CJK_FONT_NOTO
         bool "Draw CJK captions with Noto Sans SC instead of Unifont"

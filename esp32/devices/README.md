@@ -1235,6 +1235,14 @@ has no `MUSE_CJK`: add the overlay to its `idf.py` command or use
 Without the font, those characters show as boxes and call subtitles ask for
 Latin-1 only.
 
+On the fork's Personal Mosaico build,
+[`devices/sdkconfig.lambda-driver`](sdkconfig.lambda-driver) enables
+`CONFIG_LAMBDA_FONTS_ENABLE`: the `components/lambda_fonts/` Noto Sans Medium
+set supplies Latin, Traditional Chinese, Japanese and Thai at 16 and 20 px,
+and the old Unifont/Noto Sans SC CJK fonts are not linked even when `MUSE_CJK=1`
+adds `sdkconfig.muse-cjk`. A build without Lambda fonts keeps the Unifont
+behavior above unchanged.
+
 ## Waveshare ESP32-S3-Touch-AMOLED-1.75C motion controls
 
 The 1.75C overlay includes `CONFIG_MUSE_MOTION_GESTURES`. In Settings >

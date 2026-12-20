@@ -21,8 +21,9 @@
  *
  * Each slot chains faces as LVGL's fonts do: Montserrat, then the FontAwesome
  * symbols LVGL builds into it (LV_SYMBOL_*); unscii. With CONFIG_MUSE_CJK_FONT
- * both end in the LVGL UI's CJK fallback, GNU Unifont's 16 px bitmaps
- * (fonts/muse_font_cjk_16.c), as is. Sizes are em sizes, as lv_font_conv's
+ * (and CONFIG_LAMBDA_FONTS_ENABLE off) both end in the LVGL UI's CJK fallback,
+ * GNU Unifont's 16 px bitmaps (fonts/muse_font_cjk_16.c), as is. Sizes are em
+ * sizes, as lv_font_conv's
  * are. Text is thresholded to 1 bit, which a fast refresh shows crisply.
  */
 
@@ -33,7 +34,7 @@
 #include "esp_log.h"
 
 #include "muse_eink_priv.h"
-#if CONFIG_MUSE_CJK_FONT
+#if CONFIG_MUSE_CJK_FONT && !CONFIG_LAMBDA_FONTS_ENABLE
 #include "lvgl_font/lvgl.h"
 extern "C" const lv_font_t muse_font_cjk_16;
 #endif
@@ -58,7 +59,7 @@ static const char *TAG = "muse_eink";
 #define ARENA_BYTES (96 * 1024)     /* each face's glyph cache, in PSRAM */
 #define INK_THRESHOLD 64     /* coverage that counts as ink: lower is bolder; 128 drew Montserrat too thin */
 
-#if CONFIG_MUSE_CJK_FONT
+#if CONFIG_MUSE_CJK_FONT && !CONFIG_LAMBDA_FONTS_ENABLE
 /* The LVGL UI's CJK font, a 1 bpp lv_font_conv font whose ranges are all
  * FORMAT0_TINY, at its own 16 px whatever the slot's size. */
 class CjkFont final : public RasterFont {
@@ -136,7 +137,7 @@ bool fonts_init(freeink::ui::DisplayTarget &target)
     s_text.add(&s_montserrat);
     s_text.add(&s_symbols);
     s_mono.add(&s_unscii);
-#if CONFIG_MUSE_CJK_FONT
+#if CONFIG_MUSE_CJK_FONT && !CONFIG_LAMBDA_FONTS_ENABLE
     s_text.add(&s_cjk);
     s_mono.add(&s_cjk);
 #endif

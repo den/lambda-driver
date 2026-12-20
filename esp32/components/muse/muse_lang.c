@@ -25,6 +25,9 @@
 #if !CONFIG_MUSE_UI_FREEINK
 #include "lvgl.h"
 #endif
+#if !CONFIG_MUSE_UI_FREEINK && CONFIG_LAMBDA_FONTS_ENABLE
+#include "lambda_fonts.h"
+#endif
 
 /*
  * A translation is looked up by its English text, so a caption the code
@@ -627,16 +630,19 @@ const lv_font_t *muse_lang_montserrat(const lv_font_t *font)
 LV_FONT_DECLARE(muse_font_latin_16)
 #endif
 
-#if CONFIG_MUSE_CJK_FONT_NOTO
+#if CONFIG_MUSE_CJK_FONT_NOTO && !CONFIG_LAMBDA_FONTS_ENABLE
 LV_FONT_DECLARE(muse_font_cjk_noto_16)
 #define LABEL_CJK_FONT muse_font_cjk_noto_16
-#elif CONFIG_MUSE_CJK_FONT
+#elif CONFIG_MUSE_CJK_FONT && !CONFIG_LAMBDA_FONTS_ENABLE
 LV_FONT_DECLARE(muse_font_cjk_16)
 #define LABEL_CJK_FONT muse_font_cjk_16
 #endif
 
 const lv_font_t *muse_lang_label_font(const char *text, const lv_font_t *plain)
 {
+#if CONFIG_LAMBDA_FONTS_ENABLE
+    return lambda_fonts_label_font(text, plain);
+#else
 #if CONFIG_MUSE_CJK_FONT
     if (muse_text_has_cjk(text)) {
         /* The CJK font has no ASCII: a copy that falls back to unscii-16,
@@ -661,6 +667,7 @@ const lv_font_t *muse_lang_label_font(const char *text, const lv_font_t *plain)
 #endif
     (void)text;
     return plain;
+#endif
 }
 #endif
 

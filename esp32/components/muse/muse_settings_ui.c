@@ -52,6 +52,7 @@
 #include "muse_link.h"
 #include "muse_passcode.h"
 #include "muse_passcode_ui.h"
+#include "lambda_fonts.h"
 #include "muse_settings.h"
 #if CONFIG_MUSE_AVATAR_SYNC
 #include "muse_avatar.h"
@@ -443,11 +444,13 @@ static bool degree_only(const char *text)
 static lv_obj_t *label(lv_obj_t *parent, const lv_font_t *font, uint32_t color, const char *text)
 {
     char shown[SHOWN_MAX];
-    lv_obj_t *l = lv_label_create(parent);
-    lv_obj_set_style_text_font(l, lang_font(font), 0);
-    muse_theme_set_style_text_color(l, lv_color_hex(color), 0);
     text = T(text);
-    lv_label_set_text(l, muse_lang_showable(text) || degree_only(text) ? text : muse_text_showable(text, shown, sizeof(shown)));
+    const char *visible = muse_lang_showable(text) || degree_only(text) ? text
+                                                                       : muse_text_showable(text, shown, sizeof(shown));
+    lv_obj_t *l = lv_label_create(parent);
+    lv_obj_set_style_text_font(l, lambda_fonts_label_font(visible, lang_font(font)), 0);
+    muse_theme_set_style_text_color(l, lv_color_hex(color), 0);
+    lv_label_set_text(l, visible);
     return l;
 }
 
@@ -459,6 +462,11 @@ static void set_text(lv_obj_t *l, const char *text)
         text = muse_text_showable(text, shown, sizeof(shown));
     }
     if (strcmp(lv_label_get_text(l), text) != 0) {
+        const lv_font_t *cur = lv_obj_get_style_text_font(l, 0);
+        const lv_font_t *font = lambda_fonts_label_font(text, cur);
+        if (font != cur) {
+            lv_obj_set_style_text_font(l, font, 0);
+        }
         lv_label_set_text(l, text);
     }
 }
@@ -1134,9 +1142,25 @@ static int text_field_w(void)
     return text_compact() ? muse_board->width - 16 : text_px(300);
 }
 
+static void style_text_area(void)
+{
+    const lv_font_t *cur = lv_obj_get_style_text_font(s_text_ta, 0);
+    const lv_font_t *font = lambda_fonts_label_font(lv_textarea_get_text(s_text_ta), cur);
+    if (font != cur) {
+        lv_obj_set_style_text_font(s_text_ta, font, 0);
+    }
+}
+
+static void on_text_value_changed(lv_event_t *e)
+{
+    (void)e;
+    style_text_area();
+}
+
 static void close_text(void)
 {
     lv_textarea_set_text(s_text_ta, "");   /* don't leave secrets in the widget */
+    style_text_area();
     show(s_text_back);
 }
 
@@ -1264,6 +1288,7 @@ static void build_text_page(lv_obj_t *tile)
     lv_textarea_set_one_line(s_text_ta, true);
     lv_obj_set_size(s_text_ta, text_field_w(), h);
     lv_obj_set_style_text_font(s_text_ta, display_font, 0);
+    lv_obj_add_event_cb(s_text_ta, on_text_value_changed, LV_EVENT_VALUE_CHANGED, NULL);
     lv_obj_set_style_pad_ver(s_text_ta, pad > 0 ? pad : 0, 0);
     lv_obj_set_style_pad_hor(s_text_ta, 14, 0);
     muse_theme_set_style_bg_color(s_text_ta, lv_color_hex(COLOR_CARD), 0);
@@ -1341,6 +1366,7 @@ static void open_text(const char *title, const char *initial, bool password, int
     lv_textarea_set_max_length(s_text_ta, max_len);
     lv_textarea_set_password_mode(s_text_ta, password);
     lv_textarea_set_text(s_text_ta, initial ? initial : "");
+    style_text_area();
     lv_textarea_set_placeholder_text(s_text_ta, hint ? T(hint) : "");
     if (s_text_kp) {
         muse_keypad_reset(s_text_kp, password);
@@ -1577,6 +1603,11 @@ static bool rebuild_scan_list(void)
             snprintf(buf, sizeof(buf), "%s", T(saved ? "saved" : s_aps[i].secure ? "secured" : "open"));
         } else {
             snprintf(buf, sizeof(buf), "%s%d dBm", T(saved ? "saved  " : (s_aps[i].secure ? "" : "open  ")), s_aps[i].rssi);
+        }
+        const lv_font_t *cur = lv_obj_get_style_text_font(v, 0);
+        const lv_font_t *font = lambda_fonts_label_font(buf, cur);
+        if (font != cur) {
+            lv_obj_set_style_text_font(v, font, 0);
         }
         lv_label_set_text(v, buf);
     }

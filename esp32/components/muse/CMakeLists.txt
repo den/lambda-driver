@@ -130,7 +130,10 @@ if(CONFIG_MUSE_ENABLED)
         list(APPEND srcs "muse_chat_link.c")   # text replies over Link's session
     endif()
     list(APPEND srcs "muse_chat_text.c")
-    if(CONFIG_MUSE_CJK_FONT_NOTO)
+    if(CONFIG_LAMBDA_FONTS_ENABLE)
+        # The Lambda Noto set supplies Latin, CJK and Thai: the legacy Unifont
+        # and Noto Sans SC fallback fonts are not linked.
+    elseif(CONFIG_MUSE_CJK_FONT_NOTO)
         list(APPEND srcs "fonts/muse_font_cjk_noto_16.c")   # captions' CJK fallback
     elseif(CONFIG_MUSE_CJK_FONT)
         list(APPEND srcs "fonts/muse_font_cjk_16.c")
@@ -421,6 +424,7 @@ if(IDF_TARGET STREQUAL "esp32s31")
     list(APPEND muse_priv_requires esp_driver_jpeg esp_driver_ppa)
 endif()
 list(APPEND muse_priv_requires muse_wakeword)   # registers empty unless MUSE_WAKEWORD_ENABLE
+list(APPEND muse_priv_requires lambda_fonts)   # registers empty unless LAMBDA_FONTS_ENABLE
 
 idf_component_register(
     SRCS ${srcs}

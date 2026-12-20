@@ -516,15 +516,15 @@ def function(source: str, name: str) -> str:
 
 def band(source: str) -> str:
     """build_screen's caption band on a small screen, up to its CJK setup."""
-    match = re.search(r"^ +s_caption_lbl = make_label\(.*?\n +if \(s_small\) \{\n(.*?)^#if CONFIG_MUSE_CJK_FONT\n", source,
-                      re.M | re.S)
+    match = re.search(r"^ +s_caption_lbl = make_label\(.*?\n +if \(s_small\) \{\n(.*?)^#if CONFIG_MUSE_CJK_FONT[^\n]*\n",
+                      source, re.M | re.S)
     if not match:
         raise AssertionError("muse_ui.c no longer has build_screen's caption band")
     return match.group(1)
 
 
 def extract(source: str) -> str:
-    statics = re.search(r"^#if CONFIG_MUSE_SMALL_FULL_REPLY\n#define FULL_REPLY_TOP.*?^#endif\n", source, re.M | re.S)
+    statics = re.search(r"^#if CONFIG_MUSE_SMALL_FULL_REPLY\n#define FULL_REPLY_TOP.*?^static bool s_caption_shown;\n#endif\n", source, re.M | re.S)
     cjk = re.search(r"^#define CJK_BAND_PAD.*?^#endif\n", source, re.M | re.S)
     setup = re.search(r"^#if CONFIG_MUSE_SMALL_FULL_REPLY\n( +if \(!s_long\) \{.*?\n +\}\n)#endif\n", source, re.M | re.S)
     if not statics or not cjk or not setup:

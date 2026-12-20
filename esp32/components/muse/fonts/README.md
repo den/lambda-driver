@@ -17,7 +17,8 @@ limitations under the License.
 # Fonts
 
 `muse_font_cjk_16.c` is the CJK fallback for the caption font, built in only
-with `CONFIG_MUSE_CJK_FONT`. It holds GNU Unifont 16.0.04's 16x16 bitmaps,
+with `CONFIG_MUSE_CJK_FONT` when `CONFIG_LAMBDA_FONTS_ENABLE` is off (the Lambda
+Noto set replaces it). It holds GNU Unifont 16.0.04's 16x16 bitmaps,
 the same cell as unscii-16, for CJK punctuation, kana, every CJK Unified
 Ideograph (U+4E00 to U+9FFF), fullwidth forms, Hangul jamo (U+1100 to
 U+11FF), Hangul compatibility jamo (U+3130 to U+318F) and Hangul syllables
@@ -76,7 +77,8 @@ font; each carries Unifont's copyright notice, and `LICENSE-unifont.txt` has
 the release's license terms in full.
 
 `muse_font_cjk_noto_16.c` is the anti-aliased alternative, built in instead
-with `CONFIG_MUSE_CJK_FONT_NOTO`: Noto Sans SC Medium at 16 px, 4 bpp, in the
+with `CONFIG_MUSE_CJK_FONT_NOTO` (and without `CONFIG_LAMBDA_FONTS_ENABLE`):
+Noto Sans SC Medium at 16 px, 4 bpp, in the
 same cell, for CJK punctuation, kana, the 6763 hanzi of GB2312 and the
 fullwidth forms. It has no Hangul, so Korean shows as boxes with it.
 `tools/muse/gen_cjk_noto_font.sh` regenerates it from Noto Sans SC Medium
