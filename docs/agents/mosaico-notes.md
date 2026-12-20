@@ -7,6 +7,18 @@ overlays, partitions, fonts or apps, or before accepting a flash.
 Mosaico builds and flashes take several minutes; run them as long-running/background
 commands without a short timeout.
 
+## Build and flash from the main checkout
+
+`tools/muse/board.sh` builds under the checkout that runs it, while the
+Mosaico workspace's `projects/muse_gadget` is a symlink to the main checkout's
+`esp32`. A fresh worktree has no populated `managed_components/`, build
+directory, or workspace link, and `board.sh flash mosaico` flashes the
+checkout's existing build without rebuilding. Build and flash from the main
+checkout on the branch under test (rebuild before flashing after a branch
+switch); if a worktree build is used, update the workspace symlink
+deliberately. Keep the integration worktree and build until push and device
+validation no longer need them.
+
 ## Internal RAM and task stacks
 
 - Internal RAM is a shared budget for every DMA-capable consumer: audio I2S,

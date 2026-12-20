@@ -77,6 +77,26 @@ cache. Installing SDL2 with Homebrew is optional.
 Add `-DMUSE_SIM_EMOJI=ON` to show emoji in captions, as the firmware's
 `CONFIG_MUSE_EMOJI` does.
 
+### Worktree builds
+
+A fresh git worktree has no populated dependency cache. Reuse another
+checkout's fetched LVGL and SDL sources instead of downloading them again:
+
+```sh
+cmake -S /path/to/worktree/esp32/simulator -B /tmp/sim-build -G Ninja \
+  -DCMAKE_BUILD_TYPE=Debug \
+  -DFETCHCONTENT_SOURCE_DIR_LVGL=/path/to/checkout/esp32/simulator/build/_deps/lvgl-src \
+  -DFETCHCONTENT_SOURCE_DIR_SDL2=/path/to/checkout/esp32/simulator/build/_deps/sdl2-src
+```
+
+Then build and run only the needed targets, for example the Lambda font and
+app UI text tests:
+
+```sh
+cmake --build /tmp/sim-build --target muse_lambda_fonts_test muse_apps_ui_text_test --parallel
+ctest --test-dir /tmp/sim-build --output-on-failure -R '^(muse_lambda_fonts_|muse_apps_ui_text$)'
+```
+
 ## Automated tests
 
 After the normal build, run the deterministic headless tests with:
