@@ -46,6 +46,7 @@
 static const char *const SAMPLE_TC = "你好，世界！今天天氣很好。";
 static const char *const SAMPLE_JP = "こんにちは世界、今日はいい天気です。";
 static const char *const SAMPLE_TH = "สวัสดีครับ วันนี้อากาศดี";
+static const char *const SAMPLE_CANTONESE = "佢哋話攞嘢畀我，啱唔啱？嗌埋你去揸車，真係好攰。";
 static const char *const SAMPLE_LATIN = "Hello 123! cafe";
 
 static bool dummy_get_glyph_dsc(const lv_font_t *font, lv_font_glyph_dsc_t *dsc, uint32_t letter, uint32_t next)
@@ -173,6 +174,11 @@ static void test_resolver(void)
     assert(lv_font_get_glyph_dsc(f_tc_missing, &g_tc, 0x4E07, 0) && !g_tc.is_placeholder);
     assert(lv_font_get_glyph_dsc(f_jp_wan, &g_jp, 0x4E07, 0) && !g_jp.is_placeholder);
     assert(g_tc.adv_w == g_jp.adv_w && g_tc.box_w == g_jp.box_w && g_tc.box_h == g_jp.box_h);
+    /* Common Hong Kong/Cantonese characters are in the expanded TC subset. */
+    const lv_font_t *f_cantonese = lambda_fonts_resolve(SAMPLE_CANTONESE, 20);
+    check_glyphs(f_cantonese, SAMPLE_CANTONESE);
+    check_glyphs(f_cantonese, "攞揸啱畀嗌搵掂嚿啩冚煲噏黐嘥");
+    assert(resolved_for(f_cantonese, 0x651E) == (uintptr_t)lambda_fonts_script_chain(SAMPLE_CANTONESE, 20));
     /* Thai marks keep their glyphs and positions. */
     check_glyphs(f_th, "สวัสดีครับ");
     check_glyphs(lambda_fonts_resolve(SAMPLE_JP, 20), SAMPLE_JP);
@@ -1001,14 +1007,31 @@ static void test_subs(void)
             int adv_w = g.adv_w * scale;
             int box_w = g.box_w * scale, box_h = g.box_h * scale;
             int ofs_x = g.ofs_x * scale, ofs_y = g.ofs_y * scale;
-            g.req_raw_bitmap = 1;
-            const uint8_t *bm = g.resolved_font->get_glyph_bitmap(&g, NULL);
-            assert(bm);
-            int bpp = g.format == LV_FONT_GLYPH_FORMAT_A1 ? 1 : g.format == LV_FONT_GLYPH_FORMAT_A2 ? 2
+            const lv_font_fmt_txt_dsc_t *fdsc = (const lv_font_fmt_txt_dsc_t *)g.resolved_font->dsc;
+            bool compressed = fdsc && fdsc->bitmap_format != LV_FONT_FMT_TXT_PLAIN;
+            uint8_t scratch[LV_DRAW_BUF_SIZE(32, 48, LV_COLOR_FORMAT_A8)];
+            lv_draw_buf_t db;
+            const uint8_t *a8 = NULL;
+            const uint8_t *bm = NULL;
+            int bpp = 0, stride_bits = 0, maxv = 0;
+            if (compressed) {
+                assert(g.box_w <= 32 && g.box_h <= 48);
+                assert(lv_draw_buf_init(&db, g.box_w, g.box_h, LV_COLOR_FORMAT_A8, LV_STRIDE_AUTO,
+                                        scratch, sizeof(scratch)) == LV_RESULT_OK);
+                g.req_raw_bitmap = 0;
+                assert(lv_font_get_glyph_bitmap(&g, &db));
+                a8 = db.data;
+            } else {
+                g.req_raw_bitmap = 1;
+                bm = g.resolved_font->get_glyph_bitmap(&g, NULL);
+                assert(bm);
+                bpp = g.format == LV_FONT_GLYPH_FORMAT_A1 ? 1 : g.format == LV_FONT_GLYPH_FORMAT_A2 ? 2
                       : g.format == LV_FONT_GLYPH_FORMAT_A4 ? 4 : g.format == LV_FONT_GLYPH_FORMAT_A8 ? 8 : 0;
-            assert(bpp > 0 && box_w > 0 && box_h > 0);
-            int stride_bits = g.stride ? g.stride * 8 : g.box_w * bpp;
-            int maxv = (1 << bpp) - 1;
+                assert(bpp > 0 && box_w > 0 && box_h > 0);
+                stride_bits = g.stride ? g.stride * 8 : g.box_w * bpp;
+                maxv = (1 << bpp) - 1;
+            }
+            assert((a8 || bm) && box_w > 0 && box_h > 0);
             int line_y = MUSE_SUBS_PAD_Y + (MUSE_SUBS_VIDEO_LINES - 1) * line_h * scale;
             int gx = r.x + (r.w - adv_w) / 2 + ofs_x;
             int gy = r.y + line_y + (line_h - base) * scale - box_h - ofs_y;
@@ -1019,9 +1042,13 @@ static void test_subs(void)
                     int c = r.x + lx - gx, row = r.y + ly - gy;
                     if (c >= 0 && c < box_w && row >= 0 && row < box_h) {
                         int sc = c / scale, sr = row / scale;
-                        int bit = sr * stride_bits + sc * bpp;
-                        int v = (bm[bit >> 3] >> (8 - bpp - (bit & 7))) & maxv;
-                        alpha = (uint8_t)(v * 255 / maxv);
+                        if (a8) {
+                            alpha = a8[sr * db.header.stride + sc];
+                        } else {
+                            int bit = sr * stride_bits + sc * bpp;
+                            int v = (bm[bit >> 3] >> (8 - bpp - (bit & 7))) & maxv;
+                            alpha = (uint8_t)(v * 255 / maxv);
+                        }
                     }
                     uint16_t want = muse_subs_blend565(0, 0, alpha);
                     size_t at = (size_t)(r.y + ly) * (size_t)stride + (size_t)(r.x + lx) * 2;

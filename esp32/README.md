@@ -800,10 +800,11 @@ their upstream licenses:
   [`LICENSE-montserrat.txt`](components/muse/fonts/LICENSE-montserrat.txt)); see its README.
 - [`components/lambda_fonts/fonts/`](components/lambda_fonts/fonts), the opt-in
   Lambda Noto font set (`CONFIG_LAMBDA_FONTS_ENABLE`), are subsets of Noto Sans
-  Medium, Noto Sans TC/JP Medium (Noto Sans CJK) and loopless Noto Sans Thai
-  Medium under the SIL Open Font License 1.1. See
-  [`components/lambda_fonts/OFL.txt`](components/lambda_fonts/OFL.txt) and its
-  [`README.md`](components/lambda_fonts/README.md).
+  Medium, Noto Sans CJK TC/JP Medium and loopless Noto Sans Thai Medium under
+  the SIL Open Font License 1.1; its TC charset also includes
+  [常用香港外字表](https://github.com/ichitenfont/suppchara) data under CC BY
+  4.0. See [`components/lambda_fonts/OFL.txt`](components/lambda_fonts/OFL.txt)
+  and its [`README.md`](components/lambda_fonts/README.md).
 - [`components/muse/fonts/muse_font_emoji_16.c`](components/muse/fonts/muse_font_emoji_16.c),
   the captions' emoji (`CONFIG_MUSE_EMOJI`), are 190 Twemoji v16.0.1 graphics
   by Twitter, Inc, jdecked and other contributors, scaled to 16 px: CC-BY 4.0.

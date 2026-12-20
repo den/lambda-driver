@@ -211,35 +211,73 @@ static void draw_line(uint8_t *buf, int x0, int y, const char *s, int scale)
             continue;
         }
         int bpp = bpp_of(g.format);
-        if (bpp && g.box_w && g.box_h) {
-            /* The font's own bits (lv_font_get_glyph_bitmap would expand them into an A8 draw buffer). */
-            g.req_raw_bitmap = 1;
-            const uint8_t *bm = g.resolved_font->get_glyph_bitmap ? g.resolved_font->get_glyph_bitmap(&g, NULL) : NULL;
+        if (bpp && g.box_w && g.box_h && g.resolved_font) {
             int gx = x + g.ofs_x * scale;
             int gy = y + (s_font->line_height - s_font->base_line) * scale - g.box_h * scale - g.ofs_y * scale;
-            int stride_bits = g.stride ? g.stride * 8 : g.box_w * bpp;
-            int maxv = (1 << bpp) - 1;
-            for (int r = 0; bm && r < g.box_h; r++) {
-                for (int c = 0; c < g.box_w; c++) {
-                    int bit = r * stride_bits + c * bpp;
-                    int v = (bm[bit >> 3] >> (8 - bpp - (bit & 7))) & maxv;
-                    uint8_t a = (uint8_t)(v * 255 / maxv);
-                    if (!a) {
-                        continue;
-                    }
-                    for (int sy = 0; sy < scale; sy++) {
-                        int py = gy + r * scale + sy;
-                        if (py < 0 || py >= s_bh) {
-                            continue;
-                        }
-                        for (int sx = 0; sx < scale; sx++) {
-                            int px = gx + c * scale + sx;
-                            if (px < 0 || px >= s_bw) {
+            const lv_font_fmt_txt_dsc_t *fdsc = (const lv_font_fmt_txt_dsc_t *)g.resolved_font->dsc;
+            if (fdsc && fdsc->bitmap_format != LV_FONT_FMT_TXT_PLAIN) {
+                /* Compressed glyph: LVGL expands it to A8 in a draw buffer. */
+                static uint8_t scratch[LV_DRAW_BUF_SIZE(32, 48, LV_COLOR_FORMAT_A8)];
+                lv_draw_buf_t db;
+                if (g.box_w <= 32 && g.box_h <= 48 &&
+                    lv_draw_buf_init(&db, g.box_w, g.box_h, LV_COLOR_FORMAT_A8, LV_STRIDE_AUTO,
+                                     scratch, sizeof(scratch)) == LV_RESULT_OK) {
+                    g.req_raw_bitmap = 0;
+                    const void *ok = lv_font_get_glyph_bitmap(&g, &db);
+                    const uint8_t *bm = ok ? db.data : NULL;
+                    for (int r = 0; bm && r < g.box_h; r++) {
+                        for (int c = 0; c < g.box_w; c++) {
+                            uint8_t a = bm[r * db.header.stride + c];
+                            if (!a) {
                                 continue;
                             }
-                            uint8_t *d = &buf[py * s_bw + px];
-                            if (a > *d) {
-                                *d = a;
+                            for (int sy = 0; sy < scale; sy++) {
+                                int py = gy + r * scale + sy;
+                                if (py < 0 || py >= s_bh) {
+                                    continue;
+                                }
+                                for (int sx = 0; sx < scale; sx++) {
+                                    int px = gx + c * scale + sx;
+                                    if (px < 0 || px >= s_bw) {
+                                        continue;
+                                    }
+                                    uint8_t *d = &buf[py * s_bw + px];
+                                    if (a > *d) {
+                                        *d = a;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            } else {
+                /* The font's own bits (lv_font_get_glyph_bitmap would expand them into an A8 draw buffer). */
+                g.req_raw_bitmap = 1;
+                const uint8_t *bm = g.resolved_font->get_glyph_bitmap ? g.resolved_font->get_glyph_bitmap(&g, NULL) : NULL;
+                int stride_bits = g.stride ? g.stride * 8 : g.box_w * bpp;
+                int maxv = (1 << bpp) - 1;
+                for (int r = 0; bm && r < g.box_h; r++) {
+                    for (int c = 0; c < g.box_w; c++) {
+                        int bit = r * stride_bits + c * bpp;
+                        int v = (bm[bit >> 3] >> (8 - bpp - (bit & 7))) & maxv;
+                        uint8_t a = (uint8_t)(v * 255 / maxv);
+                        if (!a) {
+                            continue;
+                        }
+                        for (int sy = 0; sy < scale; sy++) {
+                            int py = gy + r * scale + sy;
+                            if (py < 0 || py >= s_bh) {
+                                continue;
+                            }
+                            for (int sx = 0; sx < scale; sx++) {
+                                int px = gx + c * scale + sx;
+                                if (px < 0 || px >= s_bw) {
+                                    continue;
+                                }
+                                uint8_t *d = &buf[py * s_bw + px];
+                                if (a > *d) {
+                                    *d = a;
+                                }
                             }
                         }
                     }

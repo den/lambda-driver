@@ -14,9 +14,11 @@
 # limitations under the License.
 
 # Regenerates components/lambda_fonts/fonts/lambda_font_{latin,tc,jp,thai}_{16,20}.c:
-# Noto Sans Medium, Noto Sans TC Medium, Noto Sans JP Medium and loopless Noto
-# Sans Thai Medium at 16 and 20 px, 4 bpp, without compression. Every source is
-# downloaded from a pinned commit and checked before any font is written.
+# Noto Sans Medium, Noto Sans CJK TC Medium, Noto Sans JP Medium and loopless
+# Noto Sans Thai Medium at 16 and 20 px, 4 bpp. TC is LVGL-compressed to fit
+# the expanded Cantonese charset in the Mosaico slot; the other fonts are
+# uncompressed. Every source is downloaded from a pinned commit and checked
+# before any font is written.
 # Needs curl, shasum, python3 and npx.
 set -eu
 
@@ -41,9 +43,9 @@ fetch() { # file sha256 url
     }
 }
 
-fetch NotoSansTC-Medium.otf \
-    bf206dca0975779bac71cb49a037a364156ca98a0c431b1b7d6b29fb8952ac7e \
-    "https://github.com/notofonts/noto-cjk/raw/$NOTO_CJK_COMMIT/Sans/SubsetOTF/TC/NotoSansTC-Medium.otf"
+fetch NotoSansCJKtc-Medium.otf \
+    2905dd3de65d7b7de764596e2294978407986f4cc0a66c9584c5b95c5aa9572e \
+    "https://github.com/notofonts/noto-cjk/raw/$NOTO_CJK_COMMIT/Sans/OTF/TraditionalChinese/NotoSansCJKtc-Medium.otf"
 fetch NotoSansJP-Medium.otf \
     f396a3b57256e4515be9cb41f7aac54766d654890082a9f1b5c2451b5c093d8a \
     "https://github.com/notofonts/noto-cjk/raw/$NOTO_CJK_COMMIT/Sans/SubsetOTF/JP/NotoSansJP-Medium.otf"
@@ -70,7 +72,7 @@ EOF
 tc_notice() {
     cat <<'EOF'
 /*
- * Noto Sans TC Medium 2.004 from Noto Sans CJK
+ * Noto Sans CJK TC Medium 2.004 from Noto Sans CJK
  * (https://github.com/notofonts/noto-cjk), an unaltered subset converted for
  * LVGL by tools/muse/gen_lambda_fonts.sh.
  * © 2014-2021 Adobe (http://www.adobe.com/).
@@ -106,8 +108,8 @@ thai_notice() {
 EOF
 }
 
-# TC: the existing Big5 common-use + Cantonese extras + kana + CJK
-# punctuation/fullwidth charset.
+# TC: Big5 common-use hanzi + common Hong Kong/Cantonese characters
+# (常用香港外字表) + kana + CJK punctuation/fullwidth.
 TC_CHARS="$(cat "$COMP/charset_tc.txt")"
 
 # JP: the 2,136 Joyo kanji plus the four JIS X 0208 forms they replaced
@@ -126,8 +128,13 @@ lv() { # name px notice args...
     px=$2
     notice=$3
     shift 3
-    (cd "$TMP" && npx -y lv_font_conv@1.5.3 --font "$FONT" --size "$px" --bpp 4 \
-        --format lvgl --lv-font-name "$name" --no-compress "$@" -o "$name.c")
+    if [ "${COMPRESS:-0}" = 1 ]; then
+        (cd "$TMP" && npx -y lv_font_conv@1.5.3 --font "$FONT" --size "$px" --bpp 4 \
+            --format lvgl --lv-font-name "$name" "$@" -o "$name.c")
+    else
+        (cd "$TMP" && npx -y lv_font_conv@1.5.3 --font "$FONT" --size "$px" --bpp 4 \
+            --format lvgl --lv-font-name "$name" --no-compress "$@" -o "$name.c")
+    fi
     { "$notice"; sed -e 's|#include "lvgl/lvgl.h"|#include "lvgl.h"|' "$TMP/$name.c"; } > "$TMP/out/$name.c"
 }
 
@@ -137,10 +144,12 @@ for PX in 16 20; do
         -r 0x20-0x7E -r 0xC0-0x17F -r 0x1A0-0x1B0 -r 0x1EA0-0x1EF9
 done
 
-FONT=NotoSansTC-Medium.otf
+FONT=NotoSansCJKtc-Medium.otf
+COMPRESS=1
 for PX in 16 20; do
     lv "lambda_font_tc_$PX" "$PX" tc_notice --symbols="$TC_CHARS"
 done
+COMPRESS=0
 
 FONT=NotoSansJP-Medium.otf
 for PX in 16 20; do
