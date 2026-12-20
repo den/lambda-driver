@@ -13,7 +13,8 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-"""Run, install and inspect WebAssembly apps on a board with CONFIG_MUSE_WASM_APPS (MUSE_APPS=1 builds).
+"""Run, install and inspect WebAssembly apps on a board with CONFIG_MUSE_WASM_APPS
+(MUSE_APPS=1, or the base Personal Mosaico default).
 
     python3 tools/muse/app.py [--port PORT] APP            send APP over USB and run it: a .wasm
                                                            file, or an app's folder holding app.wasm
@@ -84,7 +85,8 @@ def answer(board, timeout):
     """The next "@app {...}" line as a dict."""
     f = board.frame(time.monotonic() + timeout, "@app")
     if f is None:
-        raise BoardError("The board didn't answer. Is its firmware built with MUSE_APPS=1?\n"
+        raise BoardError("The board didn't answer. Is its firmware built with apps "
+                         "(MUSE_APPS=1, or the base Personal Mosaico default)?\n"
                          + "\n".join(board.log))
     return f
 

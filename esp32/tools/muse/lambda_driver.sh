@@ -21,8 +21,11 @@
 #       resolve the optional Personal sdkconfig fragment and validate the
 #       external Azure key fragment (owner and mode 600)
 #   lambda_driver_phase overlay <root> <build_dir> <defaults>
-#       print the updated build directory and defaults as two lines, selecting
-#       the -lambda build dir and appending devices/sdkconfig.lambda-driver
+#       print the updated build directory and defaults as two lines. On the
+#       base personal Mosaico build (no profile-changing extras), append
+#       devices/sdkconfig.muse-apps and the apps-only static-buffers overlay;
+#       MUSE_APPS=1 is idempotent. Select the -lambda build dir and append
+#       devices/sdkconfig.lambda-driver when the personal overlay exists.
 #   lambda_driver_phase prepare <build_dir> <defaults>
 #       print the fragment and key source lines, then the updated defaults as
 #       the final line; repair a kept generated sdkconfig and record symbols
@@ -82,11 +85,36 @@ _lambda_driver_preflight() {
     fi
 }
 
+# Only the base personal Mosaico build enables apps by default: no
+# profile-changing extras. MUSE_CJK is allowed. mosaico-video's extra overlay
+# (devices/sdkconfig.muse-video-ble) is a non-base profile too.
+_lambda_driver_is_base_mosaico() {
+    local defaults=$1
+    [ -z "${MUSE_VIDEO:-}" ] && [ -z "${MUSE_CAMERA:-}" ] &&
+        [ -z "${MUSE_WAKEWORD:-}" ] && [ -z "${MUSE_HID:-}" ] &&
+        [ -z "${MUSE_MIRROR:-}" ] && [ "${MUSE_BENCH:-}" != 1 ] &&
+        [ -z "${MUSE_POWER_TEST:-}" ] || return 1
+    case ";$defaults;" in
+        *";devices/sdkconfig.muse-video-ble;"*) return 1 ;;
+    esac
+}
+
 _lambda_driver_overlay() {
     local root=$1 build_dir=$2 defaults=$3
+    local base=
+    _lambda_driver_is_base_mosaico "$defaults" && base=1
+    if [ -n "$base" ]; then
+        case ";$defaults;" in
+            *";devices/sdkconfig.muse-apps;"*) ;;
+            *) defaults="$defaults;devices/sdkconfig.muse-apps" ;;
+        esac
+    fi
     if [ -f "$root/devices/sdkconfig.lambda-driver" ]; then
         build_dir=$build_dir-lambda
         defaults="$defaults;devices/sdkconfig.lambda-driver"
+    fi
+    if [ -n "$base" ]; then
+        defaults="$defaults;devices/sdkconfig.muse-apps-static-buffers"
     fi
     printf '%s\n%s\n' "$build_dir" "$defaults"
 }

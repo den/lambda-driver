@@ -23,7 +23,8 @@
 # fails at commit (0x105) after writing the table, because Vibe Mode looks
 # the app up in the table it booted with. Vibe Mode also opens `nvs` at boot
 # and aborts if it cannot: keep it at 0x200000, and do not shrink it under an
-# installed app.
+# installed app. `mg_queue` and the appended apps/files LittleFS partitions
+# leave the retained prefix and the 6 MiB main_app slot fixed.
 otadata,   data, ota,     0x9000,   0x2000,
 phy_init,  data, phy,     0xb000,   0x1000,
 sysmeta,   data, nvs,     0xc000,   0x14000,
@@ -32,3 +33,5 @@ coredump,  data, coredump,0x1e0000, 0x20000,
 nvs,       data, nvs,     0x200000, 0x10000,
 main_app,  app,  ota_0,   0x210000, 0x600000,
 mg_queue,  data, 0x4D,    0x810000, 0x200000,
+apps,      data, littlefs, 0xA10000, 0x200000,
+files,     data, littlefs, 0xC10000, 0x3F0000,
