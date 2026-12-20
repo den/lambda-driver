@@ -129,7 +129,7 @@ class OwnerDataWipe(unittest.TestCase):
                 exe = stage / "owner_data"
                 nvs = wg1200_nvs if "CONFIG_MUSE_BOARD_WXM_WG1200" in options else '"nvs"'
                 built = subprocess.run(
-                    [*cc, "-std=gnu11", "-Wall", "-Wextra", "-Werror", *sanitizer_flags(), *marks,
+                    [*cc, "-std=gnu11", "-Wall", "-Wextra", "-Werror", "-Wno-unused-function", *sanitizer_flags(), *marks,
                      f"-DMUSE_NVS={nvs}",
                      "-include", str(ROOT / "tests/host_compat.h"),
                      "-I", tmp, "-I", str(ROOT / "tests"), "-I", str(ROOT / "main"), "-I", str(ROOT / "components/muse"),

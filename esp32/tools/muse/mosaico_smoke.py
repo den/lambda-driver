@@ -42,8 +42,10 @@ FAULT_RESET_REASONS = {
 }
 
 
-def read_status(workspace: Path, timeout: float) -> dict:
+def read_status(workspace: Path, timeout: float, device_id: str | None = None) -> dict:
     command = [sys.executable, "mosaico.py", "iris", "device-status", "--json"]
+    if device_id:
+        command.extend(["--device-id", device_id])
     try:
         result = subprocess.run(
             command, cwd=workspace, capture_output=True, text=True, timeout=timeout
@@ -99,10 +101,11 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--min-free-internal", type=int, default=32 * 1024)
     parser.add_argument("--min-low-internal", type=int, default=8 * 1024)
     parser.add_argument("--timeout", type=float, default=30.0)
+    parser.add_argument("--device-id", help="Device ID; omit for automatic project device selection")
     parser.add_argument("--json", action="store_true", help="print raw device-status JSON on failure")
     args = parser.parse_args(argv)
     try:
-        status = read_status(args.workspace, args.timeout)
+        status = read_status(args.workspace, args.timeout, args.device_id)
     except RuntimeError as error:
         print(f"mosaico_smoke: FAIL: {error}", file=sys.stderr)
         return 1

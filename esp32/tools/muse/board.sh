@@ -342,7 +342,16 @@ if [ -n "${iris:-}" ]; then
     # this directory is that project (projects/muse_gadget, a link here).
     ws=${MOSAICO_WORKSPACE:-$(cd "$MOSAICO_UTILS/../.." && pwd)}
     [ -e "$ws/projects/muse_gadget" ] || { mkdir -p "$ws/projects" && ln -s "$root" "$ws/projects/muse_gadget"; }
-    cd "$ws" && exec python3 mosaico.py iris system-update --bundle "$root/$B/muse-gadget-system-update.irisfw" ${3:+--device-id $3}
+    cd "$ws" || exit 1
+    update=(iris system-update --bundle "$root/$B/muse-gadget-system-update.irisfw")
+    smoke=(--workspace "$ws")
+    if [ -n "${3:-}" ]; then
+        update+=(--device-id "$3")
+        smoke+=(--device-id "$3")
+    fi
+    python3 mosaico.py "${update[@]}" || exit $?
+    python3 "$root/tools/muse/mosaico_smoke.py" "${smoke[@]}"
+    exit $?
 fi
 if [ -n "${wg1200_dualboot:-}" ]; then
     # Never write @flash_args on WG1200: 0x0..0x81FFFF and 0xC20000..0xF20FFF
