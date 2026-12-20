@@ -42,7 +42,8 @@ LVGL-compressed (RLE) and `LAMBDA_FONTS_ENABLE` selects
 glyphs through an A8 draw buffer.
 
 Japanese support was dropped from the Lambda font set to keep the fixed 6 MB
-Mosaico `ota_0` slot available for Muse WebAssembly apps (spec #15). There is
+Mosaico `ota_0` slot available for Muse WebAssembly apps
+([ADR 0004](0004-default-webassembly-apps-personal-mosaico.md)). There is
 no Japanese font file, charset, generator input, script family or font-chain
 entry. Kana and common Japanese CJK text resolve through the TC fallback,
 which already includes kana and CJK forms. Some Japanese shinjitai forms are

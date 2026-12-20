@@ -38,3 +38,6 @@ CONFIG_LAMBDA_FONTS_ENABLE=y
 
 # Built-in avatar only. Animated avatar clips stay off here; see
 # docs/research/mosaico-avatar-animations.md for the Mosaico memory findings.
+# Base apps-enabled Mosaico builds also load devices/sdkconfig.muse-apps and
+# the apps-only devices/sdkconfig.muse-apps-static-buffers overlay through the
+# Personal build module; this overlay leaves static buffers and apps unset.

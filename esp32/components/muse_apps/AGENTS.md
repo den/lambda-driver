@@ -24,7 +24,15 @@ are relative to `esp32/` unless stated otherwise. This file lives in
 ## Enablement and structure
 
 `MUSE_APPS=1 tools/muse/board.sh build|flash <board>` adds
-`devices/sdkconfig.muse-apps` (`CONFIG_MUSE_WASM_APPS`). Apps run on boards
+`devices/sdkconfig.muse-apps` (`CONFIG_MUSE_WASM_APPS`). The base Personal
+Mosaico build (no profile-changing extras; `MUSE_CJK=1` allowed) enables apps
+by default without `MUSE_APPS=1` through the Personal build module, which
+appends that overlay plus the tracked apps-only
+`devices/sdkconfig.muse-apps-static-buffers` overlay; explicit `MUSE_APPS=1`
+is idempotent and non-base Mosaico profiles remain apps-off unless explicitly
+requested. An old build directory with a generated `sdkconfig` needs a clean
+build once for the new defaults to apply (see
+`docs/adr/0004-default-webassembly-apps-personal-mosaico.md`). Apps run on boards
 with the full LVGL UI and PSRAM, replacing the face. They can be installed
 for the launcher (Apps in Settings or the menu), get buttons and touch,
 follow the chat, read files, keep state and use registered hardware.
@@ -59,9 +67,12 @@ heap remained, below Noise's 16 KB send reserve, and control registration
 stalled. With it, about 32 KB remained and registration/discovery succeeded.
 Keep the send reserve intact rather than reducing it to make a test pass.
 
-This is a build recommendation, not a default: neither Kconfig nor
-`devices/sdkconfig.muse-apps` enables it automatically. Keep any opt-in
-fragment scoped to apps builds so apps-off images remain unchanged.
+This is a build recommendation, not a global default: neither Kconfig nor
+`devices/sdkconfig.muse-apps` enables it automatically. The base Personal
+Mosaico build gets it from the tracked apps-only
+`devices/sdkconfig.muse-apps-static-buffers` overlay loaded by the Personal
+build module; keep other opt-in fragments scoped to apps builds so apps-off
+images remain unchanged.
 
 ### Component structure
 
@@ -301,7 +312,8 @@ offline too. The store task writes; a separate reader task serves reads so
 they don't wait behind downloads. Stacks use PSRAM where XIP keeps caches
 on during flash operations, otherwise internal RAM. Unpairing wipes files.
 
-Both partitions are in every 16 MB Muse table, even without apps: OTA keeps
+Both partitions are in every 16 MB Muse table, including both Mosaico tables
+(`apps` and `files` appended after `mg_queue`), even without apps: OTA keeps
 the installed table. A board with an older table keeps apps in memory until
 restart and has no file storage; 8 MB tables have neither partition. So every
 build wipes both when the gadget changes hands, apps or not
