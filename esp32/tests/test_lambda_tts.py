@@ -1700,7 +1700,7 @@ class LambdaTtsConsoleWord(unittest.TestCase):
                     "-I", str(stage), "-I", str(mg / "include"),
                     str(ROOT / "tests" / "muse_ptt_input_harness.c"),
                     str(MUSE / "muse_mic_ring.c"), str(MUSE / "muse_charged.c"),
-                    "-o", str(binary),
+                    "-lm", "-o", str(binary),
                 ]
                 built = subprocess.run(command, capture_output=True, text=True)
                 if built.returncode:
