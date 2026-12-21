@@ -21,7 +21,6 @@ import re
 import shlex
 import shutil
 import subprocess
-import sys
 import tempfile
 import unittest
 
@@ -47,19 +46,22 @@ static void lv_textarea_set_text(lv_obj_t *o, const char *t) { (void)o; field[0]
 static void show(lv_obj_t *o) { (void)o; }
 /* close_text refreshes the field's font; the secret-wipe check needs only the text path. */
 static void style_text_area(void) {}
-@CODE@
 static void *s_copy;
 static size_t s_len;
 static int s_checked, s_left;
 static void done(const char *text) { s_copy = (void *)text; s_len = strlen(text); }
-void __real_free(void *p);
-void __wrap_free(void *p)
+/* Redirect free() without GNU ld's --wrap, so the check runs on every host. */
+static void test_free(void *p);
+#define free test_free
+@CODE@
+#undef free
+static void test_free(void *p)
 {
     if (p && p == s_copy) {
         s_checked = 1;
         for (size_t i = 0; i < s_len; i++) s_left += ((unsigned char *)p)[i] != 0;
     }
-    __real_free(p);
+    free(p);
 }
 int main(void)
 {
@@ -79,8 +81,6 @@ def function(source, signature):
 class WipeBeforeFree(unittest.TestCase):
     def test_the_settings_text_copy_is_wiped_in_an_optimized_build(self):
         """The text field's copy (a Wi-Fi password, say), freed after the page took it, holds none of the text."""
-        if not sys.platform.startswith('linux'):
-            self.skipTest('needs the GNU linker (--wrap=free)')
         cc = shlex.split(os.environ.get('CC', 'cc'))
         if not shutil.which(cc[0]):
             self.skipTest(f'no C compiler ({cc[0]})')
@@ -92,7 +92,7 @@ class WipeBeforeFree(unittest.TestCase):
             # Optimized as the firmware is, and unsanitized: a sanitizer's memset keeps the dead store.
             build = subprocess.run([*cc, '-O2', '-std=gnu11', '-Wall', '-Werror', '-Wno-unused-function',
                                     '-I', str(ROOT / 'simulator/include'), str(d / 'harness.c'),
-                                    '-Wl,--wrap=free', '-o', str(d / 'harness')], capture_output=True, text=True)
+                                    '-o', str(d / 'harness')], capture_output=True, text=True)
             self.assertEqual(build.returncode, 0, build.stdout + build.stderr)
             run = subprocess.run([str(d / 'harness')], capture_output=True, text=True)
             self.assertEqual(run.returncode, 0, run.stderr)

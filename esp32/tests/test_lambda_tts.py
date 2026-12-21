@@ -28,6 +28,7 @@ import tempfile
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))   # its helpers, also when run from esp32/ as tests.<module>
+from host_link import link_flags  # noqa: E402
 from host_sanitizers import sanitizer_flags  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -1093,7 +1094,7 @@ class LambdaTtsProvider(unittest.TestCase):
                 "-DLAMBDA_TTS_HTTP_POLL_MS=10",
                 "-I", str(inc), "-I", str(MUSE), "-I", str(COMP),
                 str(COMP / "lambda_tts.c"), str(folder / "harness.c"),
-                "-o", str(binary),
+                *link_flags(), "-o", str(binary),
             ], capture_output=True, text=True)
             if result.returncode:
                 raise AssertionError(result.stdout + result.stderr)
@@ -1632,7 +1633,7 @@ esp_err_t esp_http_client_cleanup(esp_http_client_handle_t c);
                 *cc, "-std=gnu11", "-Wall", "-Wextra", "-Werror", *sanitizer_flags(),
                 "-I", str(inc), "-I", str(COMP),
                 str(COMP / "lambda_tts_transport.c"), str(folder / "harness.c"),
-                "-o", str(binary),
+                *link_flags(), "-o", str(binary),
             ], capture_output=True, text=True)
             if build.returncode:
                 raise AssertionError(build.stdout + build.stderr)
@@ -1700,7 +1701,7 @@ class LambdaTtsConsoleWord(unittest.TestCase):
                     "-I", str(stage), "-I", str(mg / "include"),
                     str(ROOT / "tests" / "muse_ptt_input_harness.c"),
                     str(MUSE / "muse_mic_ring.c"), str(MUSE / "muse_charged.c"),
-                    "-lm", "-o", str(binary),
+                    *link_flags(), "-o", str(binary),
                 ]
                 built = subprocess.run(command, capture_output=True, text=True)
                 if built.returncode:

@@ -25,6 +25,7 @@ import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))   # its helpers, also when run from esp32/ as tests.<module>
 from host_child import run_child  # noqa: E402 (macOS's pipe deadlock on a driver's input: host_child.py)
+from host_link import link_flags  # noqa: E402
 from host_sanitizers import sanitizer_flags  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -159,25 +160,25 @@ class StopWatchPTT(unittest.TestCase):
                 if kind == 'voice':
                     command.append(str(MUSE / 'muse_adpcm.c'))
                     command.append(str(MUSE / 'muse_resend.c'))
-                result = subprocess.run([*command, *hook_lib, '-lm', '-o', str(out)], capture_output=True, text=True)
+                result = subprocess.run([*command, *hook_lib, *link_flags(), '-o', str(out)], capture_output=True, text=True)
                 if result.returncode:
                     raise AssertionError(result.stdout + result.stderr)
                 if hook_lib:
                     # Without the firmware's hook the link fails, naming it: no default stands in for it.
-                    cls.handsfree_unlinked = subprocess.run([*command, '-lm', '-o', str(stage / 'voice_nohook')],
+                    cls.handsfree_unlinked = subprocess.run([*command, *link_flags(), '-o', str(stage / 'voice_nohook')],
                                                             capture_output=True, text=True)
                 cls.binaries[(kind, board, realtime) + ((ble,) if ble else ())] = out
                 if kind == 'input' and (board, realtime) == (1, 1):
                     # The same input, a test image (MUSE_NO_PERSON): injected input takes every person gate.
                     tb = stage / 'input_tb'
-                    result = subprocess.run([*command, '-DCONFIG_MUSE_GADGET_TEST_BUILD=1', '-lm', '-o', str(tb)],
+                    result = subprocess.run([*command, '-DCONFIG_MUSE_GADGET_TEST_BUILD=1', *link_flags(), '-o', str(tb)],
                                             capture_output=True, text=True)
                     if result.returncode:
                         raise AssertionError(result.stdout + result.stderr)
                     cls.binaries[('input_tb', board, realtime)] = tb
                     # With the cable mirror (CONFIG_MUSE_MIRROR): muse_input_inject() enabled.
                     mirror = stage / 'input_mirror'
-                    result = subprocess.run([*command, '-DCONFIG_MUSE_MIRROR=1', '-lm', '-o', str(mirror)],
+                    result = subprocess.run([*command, '-DCONFIG_MUSE_MIRROR=1', *link_flags(), '-o', str(mirror)],
                                             capture_output=True, text=True)
                     if result.returncode:
                         raise AssertionError(result.stdout + result.stderr)
