@@ -45,6 +45,8 @@ static char field[64] = "correct horse battery staple";
 static const char *lv_textarea_get_text(lv_obj_t *o) { (void)o; return field; }
 static void lv_textarea_set_text(lv_obj_t *o, const char *t) { (void)o; field[0] = t[0]; }
 static void show(lv_obj_t *o) { (void)o; }
+/* close_text refreshes the field's font; the secret-wipe check needs only the text path. */
+static void style_text_area(void) {}
 @CODE@
 static void *s_copy;
 static size_t s_len;

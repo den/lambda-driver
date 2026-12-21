@@ -79,7 +79,15 @@ bool muse_settings_ui_bench_point(const char *what, muse_touch_gesture_t *g)
 void muse_settings_volume_restore(void) {}
 void muse_spk_dsp_config(muse_spk_dsp_cfg_t *out, bool *enabled, uint32_t *gen)
 {
-    (void)out; (void)enabled; (void)gen;
+    if (out) {
+        *out = (muse_spk_dsp_cfg_t){0};
+    }
+    if (enabled) {
+        *enabled = false;
+    }
+    if (gen) {
+        *gen = 0;
+    }
 }
 int muse_spk_dsp_describe(char *out, size_t cap, const muse_spk_dsp_cfg_t *c, bool on)
 {
