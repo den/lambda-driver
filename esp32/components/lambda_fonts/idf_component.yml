@@ -19,4 +19,4 @@ dependencies:
     version: "9.6.0"
     public: true
     rules:
-      - if: "$CONFIG{LAMBDA_FONTS_ENABLE} == True"
+      - if: "$CONFIG{LAMBDA_FONTS_DEPS} == \"y\""

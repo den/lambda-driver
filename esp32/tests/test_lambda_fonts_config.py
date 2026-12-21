@@ -38,11 +38,16 @@ class LambdaFontsConfigTest(unittest.TestCase):
         overlay = (ROOT / "devices" / "sdkconfig.lambda-driver").read_text(encoding="utf-8")
         self.assertIn("CONFIG_LAMBDA_FONTS_ENABLE=y", overlay.splitlines())
 
-    def test_component_manifest_uses_kconfig_bool_condition(self) -> None:
-        # ESP-IDF's component manager evaluates this Kconfig bool as True/False;
-        # the string form ("y") is rejected as an invalid boolean in "if".
+    def test_component_manifest_uses_always_defined_kconfig_proxy(self) -> None:
+        # The component manager resolves manifests before all managed Kconfigs,
+        # and a bool whose dependency is unmet is omitted from sdkconfig.json.
+        # The string proxy is always present, so a Link-only build resolves it.
         manifest = (COMPONENT / "idf_component.yml").read_text(encoding="utf-8")
-        self.assertIn('if: "$CONFIG{LAMBDA_FONTS_ENABLE} == True"', manifest)
+        self.assertIn('if: "$CONFIG{LAMBDA_FONTS_DEPS} == \\"y\\""', manifest)
+        kconfig = (COMPONENT / "Kconfig").read_text(encoding="utf-8")
+        self.assertIn("config LAMBDA_FONTS_DEPS", kconfig)
+        self.assertIn('default "y" if LAMBDA_FONTS_ENABLE', kconfig)
+        self.assertIn('default "n"', kconfig)
 
     def test_component_registers_only_the_six_latin_tc_thai_fonts(self) -> None:
         cmake = (COMPONENT / "CMakeLists.txt").read_text(encoding="utf-8")

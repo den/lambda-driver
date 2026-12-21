@@ -29,4 +29,13 @@ menu "Lambda fonts"
             fonts, which are not linked when this is on. Off by default; the
             Personal build loads devices/sdkconfig.lambda-driver.
 
+    # Always present in sdkconfig.json, including when the bool is disabled
+    # or its dependencies are unmet. The component manager resolves manifests
+    # before all managed Kconfigs and a rule naming an undefined option fails
+    # the build.
+    config LAMBDA_FONTS_DEPS
+        string
+        default "y" if LAMBDA_FONTS_ENABLE
+        default "n"
+
 endmenu
