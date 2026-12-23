@@ -40,6 +40,7 @@
 
 #include "esp_attr.h"
 #include "esp_timer.h"
+#include "lambda_fonts.h"
 #include "lvgl.h"
 #include "muse_app_view.h"
 #include "muse_apps_icons.h"
@@ -242,7 +243,8 @@ static void on_deleted(lv_event_t *e)
 static lv_obj_t *label(lv_obj_t *parent, const lv_font_t *font, uint32_t rgb, const char *text)
 {
     lv_obj_t *l = lv_label_create(parent);
-    lv_obj_set_style_text_font(l, font, 0);
+    int px = font == FONT_SMALL || font == &lv_font_montserrat_14 ? 14 : 20;
+    lv_obj_set_style_text_font(l, lambda_fonts_app_font(font, px), 0);
     lv_obj_set_style_text_color(l, lv_color_hex(rgb), 0);
     lv_label_set_text(l, text);
     return l;
@@ -253,6 +255,25 @@ static void shown_name(const char *name, char *out, size_t cap)
 {
     snprintf(out, cap, "%s", name);
     muse_text_to_ascii(out, cap);
+}
+
+/* The first UTF-8 character of a name, upper-cased if it is an ASCII letter. */
+static void initial_of(const char *name, char *out, size_t cap)
+{
+    unsigned char c = (unsigned char)name[0];
+    size_t len = c < 0x80 ? 1 : (c & 0xE0) == 0xC0 ? 2 : (c & 0xF0) == 0xE0 ? 3 : (c & 0xF8) == 0xF0 ? 4 : 1;
+    if (len >= cap) {
+        len = 1;
+    }
+    size_t i = 0;
+    while (i < len && name[i]) {
+        out[i] = name[i];
+        i++;
+    }
+    out[i] = '\0';
+    if (i == 1 && out[0] >= 'a' && out[0] <= 'z') {
+        out[0] = (char)(out[0] - 'a' + 'A');
+    }
 }
 
 static void layout(void)
@@ -332,10 +353,10 @@ static void build_rows(void)
         lv_obj_set_style_pad_ver(empty, L.pad * 2, 0);
     }
     for (int i = 0; i < s_count; i++) {
-        char name[MUSE_APPS_NAME_MAX + 8], initial[2] = {0};
+        char name[MUSE_APPS_NAME_MAX + 8], initial[8] = {0};
         shown_name(s_apps[i].name, name, sizeof(name));
         look_of(&s_apps[i], &s_looks[i]);
-        initial[0] = name[0] >= 'a' && name[0] <= 'z' ? (char)(name[0] - 32) : name[0];
+        initial_of(name, initial, sizeof(initial));
         s_rows[i] = add_row(i, name, &s_looks[i], initial);
     }
     s_looks[s_count] = (look_t){.glyph = NULL, .disc = COLOR_CHIP, .ink = COLOR_DIM};
