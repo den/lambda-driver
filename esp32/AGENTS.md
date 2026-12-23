@@ -3797,8 +3797,9 @@ For app authoring and the guide to send Muse, see
     `muse_lcd_indev_read()` (`esp_lvgl_port`) keeps its immediate release on
     the first failed interrupt read. `cmake/esp_lvgl_adapter_fix.cmake` is
     included from `components/muse/CMakeLists.txt` (beside
-    `lvgl_transform_fix.cmake` and `lvgl_draw_buf_fix.cmake`) so product
-    projects that include `cmake/project.cmake` get the patched adapter too,
+    `lvgl_transform_fix.cmake`, `lvgl_draw_buf_fix.cmake` and
+    `lvgl_font_rle_fix.cmake`) so product projects that include
+    `cmake/project.cmake` get the patched adapter too,
     and `muse_call.c`'s paused-LVGL direct poll (`poll_video_touch()`) takes
     `muse_input_touch_take_lost()` so a press ended by failed reads cancels
     instead of tapping End call. On a
@@ -3890,6 +3891,28 @@ For app authoring and the guide to send Muse, see
   whether the release has the fix (then drop the file) or re-derive the edits
   and the hashes (`tests/test_lvgl_draw_buf_fix.py` runs them on
   `tests/vectors/lvgl/{draw_buf,snapshot,display}_9.6.0.c`).
+- LVGL 9.6.0's compressed-font decompressor (`src/font/fmt_txt/lv_font_fmt_txt.c`)
+  keeps its RLE state in `LV_GLOBAL_DEFAULT()->font_fmt_rle`, shared by every
+  software draw thread. With `LV_DRAW_SW_DRAW_UNIT_CNT` above 1 (2 on these
+  boards) two glyphs decompressed at once corrupt each other's bitmaps, so
+  compressed fonts (the fork's lambda_fonts TC and Thai faces) show fuzzy or
+  ghosted text when many labels are drawn, worst in apps that create many
+  CJK labels per screen (LVGL issue #8684; the fix is in its discussion,
+  Trigger239's 3cc1a02). The build compiles a copy of that file with the RLE
+  state on `decompress()`'s stack, passed to `decompress_line()`,
+  `rle_init()` and `rle_next()` (`cmake/lvgl_font_rle_fix.cmake`, the
+  firmware through `components/muse`, the simulator through its own
+  CMakeLists). Configure stops unless LVGL is 9.6.0, each edit matches once
+  and the fixed copy has its pinned sha256. **On an LVGL version bump or
+  upstream sync**, check whether the release has the fix (then drop the file,
+  its include hooks, its test/vector and this note) or re-derive the edits
+  and the hash (`tests/test_lvgl_font_rle_fix.py` runs them on
+  `tests/vectors/lvgl/lv_font_fmt_txt_9.6.0.c`). To tell whether it's still
+  needed, inspect the new LVGL's `lv_global.h` for `font_fmt_rle` and
+  `lv_font_fmt_txt.c` for `LV_GLOBAL_DEFAULT()->font_fmt_rle` /
+  `#define font_rle` (or whether `decompress()` and its helpers take an
+  explicit RLE state): absent global state means drop it; still present with
+  `LV_DRAW_SW_DRAW_UNIT_CNT` above 1 means keep and update it.
 - The LVGL fixes reach only `lvgl__lvgl`, the `lvgl/lvgl` component.
   `cmake/lvgl_component.cmake` (from `components/muse`, before it uses LVGL)
   stops a build with LVGL's sources at the top of, or one directory below, a

@@ -151,12 +151,15 @@ if(NOT MUSE_SIM_FETCH_DEPS)
     # sanitizer tests would fault.
     include("${CMAKE_CURRENT_SOURCE_DIR}/../cmake/lvgl_transform_fix.cmake")
     include("${CMAKE_CURRENT_SOURCE_DIR}/../cmake/lvgl_draw_buf_fix.cmake")
+    include("${CMAKE_CURRENT_SOURCE_DIR}/../cmake/lvgl_font_rle_fix.cmake")
     if(MUSE_SIM_LVGL_VERSION VERSION_EQUAL MUSE_LVGL_TRANSFORM_FIX_VERSION OR
-       MUSE_SIM_LVGL_VERSION VERSION_EQUAL MUSE_LVGL_DRAW_BUF_FIX_VERSION)
+       MUSE_SIM_LVGL_VERSION VERSION_EQUAL MUSE_LVGL_DRAW_BUF_FIX_VERSION OR
+       MUSE_SIM_LVGL_VERSION VERSION_EQUAL MUSE_LVGL_FONT_RLE_FIX_VERSION)
         message(FATAL_ERROR
-                "a system LVGL ${MUSE_SIM_LVGL_VERSION} cannot take the image transform and draw "
-                "buffer fixes: build with MUSE_SIM_FETCH_DEPS=ON until an LVGL release has them "
-                "(cmake/lvgl_transform_fix.cmake, cmake/lvgl_draw_buf_fix.cmake)")
+                "a system LVGL ${MUSE_SIM_LVGL_VERSION} cannot take the image transform, draw "
+                "buffer and font RLE fixes: build with MUSE_SIM_FETCH_DEPS=ON until an LVGL "
+                "release has them (cmake/lvgl_transform_fix.cmake, cmake/lvgl_draw_buf_fix.cmake, "
+                "cmake/lvgl_font_rle_fix.cmake)")
     endif()
 else()
     set(LV_BUILD_CONF_PATH "${CMAKE_CURRENT_SOURCE_DIR}/lv_conf.h" CACHE FILEPATH "" FORCE)
@@ -183,6 +186,12 @@ else()
     muse_lvgl_draw_buf_fix_file("${lvgl_SOURCE_DIR}" "${CMAKE_BINARY_DIR}/lvgl_draw_buf_fix"
                                 MUSE_SIM_LVGL_DRAW_BUF_FIXED)
     muse_lvgl_draw_buf_fix_target(lvgl "${MUSE_SIM_LVGL_DRAW_BUF_FIXED}" "${lvgl_SOURCE_DIR}")
+    # And its fix for compressed font decompression's global RLE state
+    # (cmake/lvgl_font_rle_fix.cmake).
+    include("${CMAKE_CURRENT_SOURCE_DIR}/../cmake/lvgl_font_rle_fix.cmake")
+    muse_lvgl_font_rle_fix_file("${lvgl_SOURCE_DIR}" "${CMAKE_BINARY_DIR}/lvgl_font_rle_fix"
+                                MUSE_SIM_LVGL_FONT_RLE_FIXED)
+    muse_lvgl_font_rle_fix_target(lvgl "${MUSE_SIM_LVGL_FONT_RLE_FIXED}" "${lvgl_SOURCE_DIR}")
 
     # Both LVGL's SDL display driver and its SDL2 OS abstraction include SDL
     # headers while LVGL itself is compiled.

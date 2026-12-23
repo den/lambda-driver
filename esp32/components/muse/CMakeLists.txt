@@ -494,6 +494,9 @@ elseif(CONFIG_MUSE_ENABLED)
     include("${COMPONENT_DIR}/../../cmake/lvgl_transform_fix.cmake")
     # And sizes a draw buffer in 32 bits (cmake/lvgl_draw_buf_fix.cmake).
     include("${COMPONENT_DIR}/../../cmake/lvgl_draw_buf_fix.cmake")
+    # And decompresses compressed font glyphs with one global RLE state shared
+    # by the software draw threads (cmake/lvgl_font_rle_fix.cmake).
+    include("${COMPONENT_DIR}/../../cmake/lvgl_font_rle_fix.cmake")
     # esp_lvgl_adapter 0.6.4's pause handshake and interrupt-mode touch read
     # (cmake/esp_lvgl_adapter_fix.cmake). Here rather than in the application's
     # CMakeLists.txt, so a product that builds these components through
