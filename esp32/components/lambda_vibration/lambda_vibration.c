@@ -15,6 +15,11 @@
  */
 
 /* ESP-Mosaico vibration motor: GPIO8, active-high through a low-side MOSFET.
+ *
+ * Hardware source (esp32/devices/AGENTS.md section 1): Espressif ESP-Mosaico
+ * (ESP32-S31) user guide, "Vibration Motor Interface":
+ * https://docs.espressif.com/projects/esp-dev-kits/en/latest/esp32s31/esp-mosaico/user_guide.html
+ *
  * Buzzes are nonblocking, bounded to 1..1000 ms, replace a running request,
  * always turn off from the timer, and are turned off safely on shutdown. */
 
@@ -40,6 +45,7 @@ static const char *TAG = "lambda_vibration";
 #define MOTOR_GPIO GPIO_NUM_8
 #define MOTOR_MIN_MS 1
 #define MOTOR_MAX_MS 1000
+#define BUZZ_ACTION 0
 
 static esp_timer_handle_t s_timer;
 static portMUX_TYPE s_lock = portMUX_INITIALIZER_UNLOCKED;
@@ -47,86 +53,128 @@ static int64_t s_until_us;
 static bool s_timer_ready;
 static bool s_initialized;
 
-static void motor_set(bool on)
+/* Low-level GPIO write; runtime callers hold s_lock so a timer callback can
+ * never turn off a motor that a newer buzz turned on. */
+static bool motor_write(bool on)
 {
-    if (gpio_set_level(MOTOR_GPIO, on ? 1 : 0) != ESP_OK) {
-        ESP_LOGW(TAG, "vibration motor %s write failed", on ? "on" : "off");
+    return gpio_set_level(MOTOR_GPIO, on ? 1 : 0) == ESP_OK;
+}
+
+static void motor_log_write_failure(bool on)
+{
+    ESP_LOGW(TAG, "vibration motor %s write failed", on ? "on" : "off");
+}
+
+/* Clear the deadline, stop the timer, and drive the motor low. Caller holds
+ * s_lock and logs the return value after releasing it. */
+static bool motor_off_locked(void)
+{
+    s_until_us = 0;
+    if (s_timer) {
+        esp_timer_stop(s_timer);
+    }
+    return motor_write(false);
+}
+
+static void motor_off_now(void)
+{
+    bool ok;
+    taskENTER_CRITICAL(&s_lock);
+    ok = motor_off_locked();
+    taskEXIT_CRITICAL(&s_lock);
+    if (!ok) {
+        motor_log_write_failure(false);
     }
 }
 
 static void vibration_timer(void *arg)
 {
     (void)arg;
+    bool off = false;
+    bool ok = true;
     taskENTER_CRITICAL(&s_lock);
-    int64_t left = s_until_us - esp_timer_get_time();
-    if (left <= 0) {
-        s_until_us = 0;
+    /* A replacement buzz moved the deadline into the future; its own timer
+     * owns the motor now, so this stale callback does nothing. */
+    if (s_until_us <= esp_timer_get_time()) {
+        off = true;
+        ok = motor_off_locked();
     }
     taskEXIT_CRITICAL(&s_lock);
-    if (left > 0) {
-        if (esp_timer_start_once(s_timer, (uint64_t)left) != ESP_OK) {
-            taskENTER_CRITICAL(&s_lock);
-            s_until_us = 0;
-            taskEXIT_CRITICAL(&s_lock);
-            motor_set(false);
-            ESP_LOGW(TAG, "vibration motor timer restart failed; motor turned off");
-        }
-        return;
+    if (off && !ok) {
+        motor_log_write_failure(false);
     }
-    motor_set(false);
-}
-
-static void motor_off_now(void)
-{
-    taskENTER_CRITICAL(&s_lock);
-    s_until_us = 0;
-    taskEXIT_CRITICAL(&s_lock);
-    if (s_timer) {
-        esp_timer_stop(s_timer);
-    }
-    motor_set(false);
 }
 
 static bool vibration_buzz_ms(int ms)
 {
-    if (!s_timer_ready) {
-        return false;
-    }
     if (ms <= 0) {
-        motor_off_now();
-        return true;
-    }
-    if (ms > MOTOR_MAX_MS) {
-        ms = MOTOR_MAX_MS;
+        bool ready;
+        bool ok = true;
+        taskENTER_CRITICAL(&s_lock);
+        ready = s_timer_ready;
+        if (ready) {
+            ok = motor_off_locked();
+        }
+        taskEXIT_CRITICAL(&s_lock);
+        if (ready && !ok) {
+            motor_log_write_failure(false);
+        }
+        return ready;
     }
     if (ms < MOTOR_MIN_MS) {
         ms = MOTOR_MIN_MS;
     }
-
-    const int64_t until = esp_timer_get_time() + (int64_t)ms * 1000;
-    taskENTER_CRITICAL(&s_lock);
-    s_until_us = until;
-    taskEXIT_CRITICAL(&s_lock);
-
-    motor_set(true);
-
-    for (int attempt = 0; attempt < 3; attempt++) {
-        int64_t remaining = until - esp_timer_get_time();
-        if (remaining <= 0) {
-            remaining = 1;
-        }
-        if (esp_timer_start_once(s_timer, (uint64_t)remaining) == ESP_OK) {
-            return true;
-        }
-        esp_timer_stop(s_timer);
+    if (ms > MOTOR_MAX_MS) {
+        ms = MOTOR_MAX_MS;
     }
 
+    bool ready;
+    bool write_ok = true;
+    bool start_ok = true;
+    bool off_ok = true;
     taskENTER_CRITICAL(&s_lock);
-    s_until_us = 0;
+    ready = s_timer_ready;
+    if (ready) {
+        const int64_t until = esp_timer_get_time() + (int64_t)ms * 1000;
+        s_until_us = until;
+        write_ok = motor_write(true);
+        if (!write_ok) {
+            off_ok = motor_off_locked();
+        } else {
+            esp_timer_stop(s_timer);
+            int64_t remaining = until - esp_timer_get_time();
+            if (remaining <= 0) {
+                remaining = 1;
+            }
+            if (esp_timer_start_once(s_timer, (uint64_t)remaining) != ESP_OK) {
+                start_ok = false;
+                off_ok = motor_off_locked();
+            }
+        }
+    }
     taskEXIT_CRITICAL(&s_lock);
-    motor_set(false);
-    ESP_LOGW(TAG, "vibration motor timer start failed; motor turned off");
-    return false;
+
+    if (!ready) {
+        return false;
+    }
+    if (!write_ok) {
+        ESP_LOGW(TAG, "vibration motor on write failed; motor turned off");
+        if (!off_ok) {
+            motor_log_write_failure(false);
+        }
+        return false;
+    }
+    if (!start_ok) {
+        ESP_LOGW(TAG, "vibration motor timer start failed; motor turned off");
+        if (!off_ok) {
+            motor_log_write_failure(false);
+        }
+        return false;
+    }
+    if (!off_ok) {
+        motor_log_write_failure(false);
+    }
+    return true;
 }
 
 void lambda_vibration_buzz(int ms, int pct)
@@ -137,14 +185,14 @@ void lambda_vibration_buzz(int ms, int pct)
 
 static void vibration_shutdown(void)
 {
-    s_timer_ready = false;
+    bool ok;
     taskENTER_CRITICAL(&s_lock);
-    s_until_us = 0;
+    s_timer_ready = false;
+    ok = motor_off_locked();
     taskEXIT_CRITICAL(&s_lock);
-    if (s_timer) {
-        esp_timer_stop(s_timer);
+    if (!ok) {
+        motor_log_write_failure(false);
     }
-    motor_set(false);
 }
 
 #if CONFIG_CAPABILITIES_REGISTRY
@@ -161,21 +209,14 @@ static int vibration_call(const capability_t *dev, int action, const float *para
 {
     (void)dev;
     (void)text;
-    if (action != 0 || n_params != 1 || !params) {
+    if (action != BUZZ_ACTION || n_params != 1 || !params) {
         return -1;
     }
     const float ms = params[0];
     if (!(ms >= 1.0f && ms <= 1000.0f)) {
         return -1;
     }
-    int duration_ms = (int)ms;
-    if (duration_ms < MOTOR_MIN_MS) {
-        duration_ms = MOTOR_MIN_MS;
-    }
-    if (duration_ms > MOTOR_MAX_MS) {
-        duration_ms = MOTOR_MAX_MS;
-    }
-    return vibration_buzz_ms(duration_ms) ? 0 : -1;
+    return vibration_buzz_ms((int)ms) ? 0 : -1;
 }
 
 static const capability_t s_vibration = {
@@ -201,11 +242,10 @@ void lambda_vibration_init(void)
         .pull_down_en = GPIO_PULLDOWN_DISABLE,
         .intr_type = GPIO_INTR_DISABLE,
     };
-    if (gpio_set_level(MOTOR_GPIO, 0) != ESP_OK || gpio_config(&gpio_cfg) != ESP_OK) {
+    if (!motor_write(false) || gpio_config(&gpio_cfg) != ESP_OK) {
         ESP_LOGW(TAG, "vibration motor GPIO setup failed: no vibration");
         return;
     }
-    motor_set(false);
 
     const esp_timer_create_args_t timer_args = {
         .callback = vibration_timer,
@@ -222,7 +262,9 @@ void lambda_vibration_init(void)
         motor_off_now();
         return;
     }
+    taskENTER_CRITICAL(&s_lock);
     s_timer_ready = true;
+    taskEXIT_CRITICAL(&s_lock);
 
 #if CONFIG_CAPABILITIES_REGISTRY
     if (!capabilities_registry_register(&s_vibration)) {

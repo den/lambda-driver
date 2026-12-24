@@ -9,10 +9,13 @@ Opt-in ESP-Mosaico vibration motor and `vibration` capability. Off by default:
 ## Hardware
 
 The ESP-Mosaico onboard vibration motor is controlled by GPIO8, active-high
-through a low-side MOSFET. The component configures GPIO8 as an output and
-drives it low at initialization. It does not add a PWM or strength profile:
-the motor runs at full drive or is off. The board-level buzz function accepts
-the haptics strength percentage but ignores it.
+through a low-side MOSFET. Source: Espressif's ESP-Mosaico (ESP32-S31) user
+guide, "Vibration Motor Interface"
+(https://docs.espressif.com/projects/esp-dev-kits/en/latest/esp32s31/esp-mosaico/user_guide.html);
+recorded per `esp32/devices/AGENTS.md`. The component configures GPIO8 as an
+output and drives it low at initialization. It does not add a PWM or strength
+profile: the motor runs at full drive or is off. The board-level buzz function
+accepts the haptics strength percentage but ignores it.
 
 ## Behavior
 
@@ -22,7 +25,8 @@ the haptics strength percentage but ignores it.
 - `lambda_vibration_buzz(ms, pct)` is nonblocking. A positive duration runs the
   motor for 1..1000 ms; durations above 1000 ms are clamped. Zero or a negative
   duration turns the motor off immediately.
-- A new buzz request replaces a running one and reschedules the timer.
+- A new buzz request replaces a running one and reschedules the timer. A
+  stale timer callback from an earlier buzz cannot turn off a newer buzz.
 - The timer always drives GPIO8 low when the duration expires.
 - The shutdown handler stops the timer and drives GPIO8 low.
 - If GPIO setup, timer creation, or shutdown-handler registration fails, the
@@ -62,8 +66,9 @@ python3 -m unittest tests.test_lambda_vibration tests.test_apps_dev \
 
 `tests/test_lambda_vibration.py` compiles the production component on the host
 against fake GPIO, timer, shutdown, log and capability-registry dependencies.
-It covers activation timing, timed off, replacement, immediate off, range and
-duration bounds, shutdown safety, setup/registration/GPIO/start failure
-fallback, descriptor checks, Kconfig default-off and Personal overlay
-enablement. `tests/test_apps_dev.py` validates the descriptor of every
-fork-owned `lambda_*` component against the well-known API definition.
+It covers activation timing, timed off, replacement, stale-callback racing,
+immediate off, range and duration bounds, shutdown safety,
+setup/registration/GPIO/start failure fallback, descriptor checks, Kconfig
+default-off and Personal overlay enablement. `tests/test_apps_dev.py`
+validates the descriptor of every fork-owned `lambda_*` component against the
+well-known API definition.
