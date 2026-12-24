@@ -36,6 +36,10 @@ CONFIG_LAMBDA_TTS_AZURE_VOICE="zh-HK-WanLungNeural"
 # (CONFIG_MUSE_CJK_FONT), which is not linked when this option is on.
 CONFIG_LAMBDA_FONTS_ENABLE=y
 
+# ESP-Mosaico vibration motor on GPIO8 and its standard vibration device
+# capability for apps and built-in haptics.
+CONFIG_LAMBDA_VIBRATION_ENABLE=y
+
 # WAMR 2.4.6: on esp32s31 the Personal Mosaico overlay enables
 # CONFIG_LAMBDA_WAMR_ENABLE (the fork wrapper gated on apps); other targets
 # use the upstream component selected by idf_component.yml.

@@ -105,6 +105,17 @@ Big5 common-use alone misses everyday Cantonese characters. The TC fonts are
 LVGL-compressed, so changing them requires `LV_USE_FONT_COMPRESSED` and the
 compressed-glyph path in the live-call subtitle compositor.
 
+## Vibration motor
+
+The opt-in Mosaico vibration motor driver lives in
+`components/lambda_vibration`, gated by the default-off
+`CONFIG_LAMBDA_VIBRATION_ENABLE` and enabled by the Personal Mosaico overlay
+(`devices/sdkconfig.lambda-driver`). It drives GPIO8 active-high without
+blocking, exposes the standard `vibration` capability when the device registry
+is enabled, and connects the board buzz hook for built-in haptics. See
+`components/lambda_vibration/README.md` for behavior, failure fallback and the
+focused test command. Keep `CONFIG_MUSE_STACKS_IN_PSRAM` off as above.
+
 ## Post-flash smoke check
 
 From the repo root or `esp32/`:
