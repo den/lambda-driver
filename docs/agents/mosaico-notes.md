@@ -129,7 +129,11 @@ found `vibration` beside `battery` at runtime, with the standard `buzz` action
 (`ms` 1..1000): a 120 ms buzz returned 0 and 1001 ms was rejected. The
 redesigned Tarot wasm (30,724 bytes, SHA-256
 `9bec806a478b910ea248ac8c46bb8a0ba4f07b54dd4e81011dec5d9607cdef75`) installed
-and ran in 237 KB of its 2 MB budget with no trap or error. The boot log ring
+and ran in 237 KB of its 2 MB budget with no trap or error. Follow-up app-only
+fixes (shuffle/cut feedback, reversible-card rotation, chat_open retry and
+reply-gating) shipped in the 33,584-byte build SHA-256
+`ea332c87ed77bd4dab08b66425d9c7e2b11c7360cde94e764b91c4f626907291`; the
+source and 31-test host harness now live in `apps/tarot`. The boot log ring
 lost about 12.8 KB of early output during the update, so the registration log
 line was not retained; runtime discovery confirmed the device. Because the
 Mosaico console is on its UART header behind ESP-Iris, `tools/muse/app.py` does
