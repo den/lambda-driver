@@ -117,22 +117,23 @@ is enabled, and connects the board buzz hook for built-in haptics. See
 focused test command. Keep `CONFIG_MUSE_STACKS_IN_PSRAM` off as above.
 
 Hardware validation (2026-12-24, ticket #32): the Personal Mosaico build
-`1.0.0+g37cb9ccf` (5,905,168 bytes, 6% free in `ota_0`; update bundle
-4,032,973 bytes) flashed through retained Vibe Mode 0.2. The post-flash smoke
-check passed on boot ID `357006099669463778` with about 77 KiB free / 50 KiB
+`1.0.0+g66a793dd` (5,905,296 bytes, 6% free in `ota_0`; update bundle
+4,032,975 bytes) flashed through retained Vibe Mode 0.2. The post-flash smoke
+check passed on boot ID `13883575174492613281` with about 77 KiB free / 50 KiB
 low-water internal RAM and no panic, watchdog or DMA warnings. A probe app
 found `vibration` beside `battery` at runtime, with the standard `buzz` action
 (`ms` 1..1000): a 120 ms buzz returned 0 and 1001 ms was rejected. The
-redesigned Tarot wasm (20,365 bytes, SHA-256
-`4a9a7b8aa5a6f9d7b653a36b52a09066abfca6a384ab1b41a67fc4aecde1d804`) installed
-and ran in 216 KB of its 2 MB budget. The boot log ring lost about 12.8 KB of
-early output during the update, so the registration log line was not retained;
-runtime discovery confirmed the device. Because the Mosaico console is on its
-UART header behind ESP-Iris, `tools/muse/app.py` does not find it as a USB
-serial port; app upload used ESP-Iris bench RPC (`service 0x4D42`, method 1)
-with base64 `app+=` pieces of at most 140 characters. `mosaico.py iris
-screenshot` returned `screen mirror has an empty frame description` on this
-application build; visual and physical-haptic UX checks remain manual.
+redesigned Tarot wasm (30,724 bytes, SHA-256
+`9bec806a478b910ea248ac8c46bb8a0ba4f07b54dd4e81011dec5d9607cdef75`) installed
+and ran in 237 KB of its 2 MB budget with no trap or error. The boot log ring
+lost about 12.8 KB of early output during the update, so the registration log
+line was not retained; runtime discovery confirmed the device. Because the
+Mosaico console is on its UART header behind ESP-Iris, `tools/muse/app.py` does
+not find it as a USB serial port; app upload used ESP-Iris bench RPC (`service
+0x4D42`, method 1) with base64 `app+=` pieces of at most 140 characters.
+`mosaico.py iris screenshot` returned `screen mirror has an empty frame
+description` on this application build; visual and physical-haptic UX checks
+remain manual.
 
 ## Post-flash smoke check
 
