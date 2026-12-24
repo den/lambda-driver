@@ -427,6 +427,7 @@ if(IDF_TARGET STREQUAL "esp32s31")
 endif()
 list(APPEND muse_priv_requires muse_wakeword)   # registers empty unless MUSE_WAKEWORD_ENABLE
 list(APPEND muse_priv_requires lambda_fonts)   # registers empty unless LAMBDA_FONTS_ENABLE
+list(APPEND muse_priv_requires lambda_vibration)   # registers empty unless LAMBDA_VIBRATION_ENABLE
 
 idf_component_register(
     SRCS ${srcs}

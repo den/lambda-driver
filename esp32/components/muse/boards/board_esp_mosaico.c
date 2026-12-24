@@ -79,6 +79,9 @@
 #if CONFIG_MUSE_MOSAICO_CAMERA
 #include "mosaico_camera.h"
 #endif
+#if CONFIG_LAMBDA_VIBRATION_ENABLE
+#include "lambda_vibration.h"
+#endif
 
 static const char *TAG = "board";
 
@@ -274,6 +277,9 @@ static esp_err_t init(void)
     }
     ESP_RETURN_ON_ERROR(muse_gpio_button_init(&s_ai, AI_GPIO), TAG, "AI button");
     ESP_RETURN_ON_ERROR(muse_gpio_button_init(&s_boot, BOOT_GPIO), TAG, "boot button");
+#if CONFIG_LAMBDA_VIBRATION_ENABLE
+    lambda_vibration_init();
+#endif
     return ESP_OK;
 }
 
@@ -669,6 +675,9 @@ static const muse_board_t s_board = {
      * (s_cedv above, characterized by Espressif at 25 C), about 3 % left;
      * EDV0 (3.0 V) is empty. */
     .battery_shutdown_mv = 3410,
+#if CONFIG_LAMBDA_VIBRATION_ENABLE
+    .buzz = lambda_vibration_buzz,
+#endif
 };
 
 /* Home Link's app_main starts Muse with this board (main/main.c). */
