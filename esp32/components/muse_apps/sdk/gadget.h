@@ -549,7 +549,7 @@
 #define P_IMAGE_RECOLOR 143  /* rgb, style. Tints an image (or a symbol drawn as one). */
 #define P_IMAGE_RECOLOR_OPA 144  /* opa, style */
 #define P_OPA 145  /* opa, style. The whole object and its children. */
-#define P_TRANSFORM_ROTATION 146  /* angle, style. Rotates the drawn object about its pivot. Costs drawing time and memory. */
+#define P_TRANSFORM_ROTATION 146  /* angle, style. Rotates the drawn object about its pivot by this angle in whole degrees (not LVGL tenths). Costs drawing time and memory. */
 #define P_TRANSFORM_SCALE 147  /* percent, style. Scales the drawn object about its pivot. */
 #define P_TRANSFORM_PIVOT_X 148  /* coord, style */
 #define P_TRANSFORM_PIVOT_Y 149  /* coord, style */

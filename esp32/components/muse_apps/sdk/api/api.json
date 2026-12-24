@@ -1571,7 +1571,7 @@
     [143, "image_recolor", "rgb", "style", "rw", "Tints an image (or a symbol drawn as one)."],
     [144, "image_recolor_opa", "opa", "style", "rw", ""],
     [145, "opa", "opa", "style", "rw", "The whole object and its children."],
-    [146, "transform_rotation", "angle", "style", "rw", "Rotates the drawn object about its pivot. Costs drawing time and memory."],
+    [146, "transform_rotation", "angle", "style", "rw", "Rotates the drawn object about its pivot by this angle in whole degrees (not LVGL tenths). Costs drawing time and memory."],
     [147, "transform_scale", "percent", "style", "rw", "Scales the drawn object about its pivot."],
     [148, "transform_pivot_x", "coord", "style", "rw", ""],
     [149, "transform_pivot_y", "coord", "style", "rw", ""],

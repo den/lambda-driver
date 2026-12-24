@@ -17,3 +17,18 @@ is a documented-standard violation even when the behaviour is correct.
 During `/to-spec`, name the upstream files the feature expects to touch and
 confirm each change is a call-site hook. If the feature would need broad UI
 integration, propose one upstream hook seam before writing the spec.
+
+## Fork-owned Muse apps
+
+Standalone apps under `apps/` are fork-owned (not upstream). Their source,
+English `SPEC.md`, host harness, and generated wasm are reviewed together.
+
+Mosaico-first apps may use the 480x480 reference geometry and a uniform 32 px
+corner-safe rectangle when their `SPEC.md` records that fixed-geometry
+exception. They still read screen dimensions from `sys_info` where practical
+and never rely on `INFO_SAFE_INSET`. Keep transformed/rotated object bounds
+inside the safe rectangle.
+
+Compiled host harnesses in `apps/` and `esp32/tests/test_lambda_*.py` take
+their sanitizer flags from `esp32/tests/host_sanitizers.py` rather than
+spelling flags themselves.

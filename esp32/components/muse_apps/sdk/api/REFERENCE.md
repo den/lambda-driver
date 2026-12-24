@@ -1159,7 +1159,7 @@ Object properties (any object) and style properties work with `ui_set` and `ui_g
 | `P_IMAGE_RECOLOR` | rgb | style | rw | Tints an image (or a symbol drawn as one). |
 | `P_IMAGE_RECOLOR_OPA` | opa | style | rw |  |
 | `P_OPA` | opa | style | rw | The whole object and its children. |
-| `P_TRANSFORM_ROTATION` | angle | style | rw | Rotates the drawn object about its pivot. Costs drawing time and memory. |
+| `P_TRANSFORM_ROTATION` | angle | style | rw | Rotates the drawn object about its pivot by this angle in whole degrees (not LVGL tenths). Costs drawing time and memory. |
 | `P_TRANSFORM_SCALE` | percent | style | rw | Scales the drawn object about its pivot. |
 | `P_TRANSFORM_PIVOT_X` | coord | style | rw |  |
 | `P_TRANSFORM_PIVOT_Y` | coord | style | rw |  |
