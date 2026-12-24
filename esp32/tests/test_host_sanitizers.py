@@ -20,6 +20,7 @@ tools/muse/avatar.py checks renderers on the user's computer: none of them
 hardcode sanitizers into a host test.)"""
 
 import os
+import re
 import subprocess
 import sys
 import unittest
@@ -31,7 +32,7 @@ from host_sanitizers import sanitizer_flags  # noqa: E402
 
 HERE = Path(__file__).resolve()
 REPO = HERE.parents[2]
-HARNESS_TREES = ("esp32/tests", "esp32/components", "xplat", ":(exclude)xplat/tests", "zephyr")
+HARNESS_TREES = ("apps", "esp32/tests", "esp32/components", "xplat", ":(exclude)xplat/tests", "zephyr")
 # Vendored whole (haptics/VENDORED.md): the core's own suite reads HOST_SANITIZERS itself, so a copy runs alone.
 VENDORED = {"esp32/components/muse_gadget_ble/haptics/tests/test_mg_haptics.py"}
 FLAG = b"-f" b"sanitize"   # spelled apart so this file passes its own check
@@ -64,6 +65,28 @@ class HostSanitizersTest(unittest.TestCase):
         with mock.patch.dict(os.environ, {"HOST_SANITIZERS": ""}):
             self.assertEqual(sanitizer_flags("-fno-sanitize-recover=all"), [])
             self.assertEqual(sanitizer_flags(kinds="thread"), [])   # a race test's own choice too
+
+    def test_fork_harnesses_take_sanitizer_flags_when_they_compile(self) -> None:
+        listed = subprocess.run(["git", "-C", str(REPO), "ls-files", "-z", "--",
+                                 "apps", "esp32/tests/test_lambda_*.py"], capture_output=True)
+        if listed.returncode:
+            self.skipTest("not a git checkout: " + listed.stderr.decode(errors="replace").strip())
+        files = [f for f in listed.stdout.decode().split("\0") if f]
+        found = []
+        for name in files:
+            path = REPO / name
+            if not path.is_file():
+                continue
+            text = path.read_text(encoding="utf-8", errors="replace")
+            if name.endswith(".py"):
+                compiles = bool(re.search(r'"-std=(?:gnu|c)\d+"', text) or "compile_and_run" in text)
+                if compiles and "sanitizer_flags" not in text:
+                    found.append(f"{name}: compiles a host harness without sanitizer_flags()")
+            elif name.startswith("apps/") and name.endswith(".sh"):
+                compiles = bool(re.search(r'\b(?:CC|cc)\b[^#\n]*\s-std=|"\$CC"[^\n]*-std=', text))
+                if compiles and "host_sanitizers.py" not in text and "sanitizer_flags" not in text:
+                    found.append(f"{name}: compiles a host harness without host_sanitizers.py")
+        self.assertEqual(found, [], "fork host harnesses must take flags from esp32/tests/host_sanitizers.py")
 
 
 if __name__ == "__main__":
