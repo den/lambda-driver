@@ -9,7 +9,8 @@ Fork of `facebookincubator/muse-gadget-sdk`:
 
 Pinned and already set up; do not reinstall, upgrade, or switch versions.
 
-- Board: Espressif ESP-Mosaico (ESP32-S31), retained Vibe Mode 0.5.1.
+- Board: Espressif ESP-Mosaico (ESP32-S31), retained Vibe Mode firmware
+  0.5.1 (contract/tooling generation 0.2).
 - ESP-IDF master `7b9cc1ac79f865983f59bb8ff3ff43eb74ff1dbe` at
   `~/.espressif/esp-idf-s31`. Use only this checkout — not upstream's
   v6.0.3 prerequisite, EIM, or brew IDF.
@@ -49,6 +50,8 @@ cd esp32 && MUSE_CJK=1 tools/muse/board.sh flash mosaico
 
 ## Editing rules
 
+- Fork-owned standalone Muse apps live in `apps/` (not upstream); see
+  `apps/README.md` for their layout, host harness, and SDK build commands.
 - Before editing under `esp32/`, read `esp32/AGENTS.md`. For board
   overlays and new-board work, also read `esp32/devices/AGENTS.md`.
 - Put new code in its own component `esp32/components/lambda_*/`, gated by

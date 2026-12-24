@@ -1,6 +1,6 @@
 # Mosaico notes
 
-Fork-specific ESP-Mosaico (ESP32-S31, Vibe Mode 0.5.1) gotchas. Read this before
+Fork-specific ESP-Mosaico (ESP32-S31, Vibe Mode firmware 0.5.1, 0.2 contract/tooling generation) gotchas. Read this before
 adding long-lived tasks or heap on the board, before changing its build config,
 overlays, partitions, fonts or apps, or before accepting a flash.
 
@@ -60,6 +60,9 @@ re-enabling clips on this board.
 
 ## WebAssembly apps and default overlays
 
+Fork-owned standalone apps live in `apps/` (see `apps/README.md`); `apps/tarot`
+keeps its source, English spec, and host harness together.
+
 The base Personal Mosaico build enables `CONFIG_MUSE_WASM_APPS` by default
 without `MUSE_APPS=1`; non-base profiles stay apps-off unless explicitly
 requested, and `MUSE_APPS=1` remains accepted and idempotent. Apps stay off at
@@ -118,7 +121,8 @@ focused test command. Keep `CONFIG_MUSE_STACKS_IN_PSRAM` off as above.
 
 Hardware validation (2026-12-24, ticket #32): the Personal Mosaico build
 `1.0.0+g66a793dd` (5,905,296 bytes, 6% free in `ota_0`; update bundle
-4,032,975 bytes) flashed through retained Vibe Mode 0.2. The post-flash smoke
+4,032,975 bytes) flashed through retained Vibe Mode firmware 0.5.1 with the
+0.2 contract/tooling generation. The post-flash smoke
 check passed on boot ID `13883575174492613281` with about 77 KiB free / 50 KiB
 low-water internal RAM and no panic, watchdog or DMA warnings. A probe app
 found `vibration` beside `battery` at runtime, with the standard `buzz` action
