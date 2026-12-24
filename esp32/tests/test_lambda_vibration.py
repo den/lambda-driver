@@ -24,8 +24,12 @@ from pathlib import Path
 import shlex
 import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))   # its helpers, also when run from esp32/ as tests.<module>
+from host_sanitizers import sanitizer_flags  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
 COMP = ROOT / "components" / "lambda_vibration"
@@ -173,6 +177,7 @@ static struct fake_timer timer_storage;
 static int timers_created;
 static bool timer_create_fails, timer_start_fails;
 static int64_t now_us = 5000000;
+static int before_callback_buzz_ms;
 
 int64_t esp_timer_get_time(void) { return now_us; }
 
@@ -213,6 +218,11 @@ static void run_timer(void)
     CHECK(timer_storage.deadline_us >= (uint64_t)now_us);
     now_us = (int64_t)timer_storage.deadline_us;
     timer_storage.running = false;
+    if (before_callback_buzz_ms) {
+        int ms = before_callback_buzz_ms;
+        before_callback_buzz_ms = 0;
+        lambda_vibration_buzz(ms, 100);
+    }
     timer_storage.callback(timer_storage.arg);
 }
 
@@ -477,6 +487,64 @@ int main(int argc, char **argv)
         CHECK(gpio_level == 0);
         CHECK(warn_logs > 0);
         CHECK(!timer_storage.running);
+    } else if (test == 10) {   /* shutdown-handler failure logs and exposes no device */
+        shutdown_fails = true;
+        lambda_vibration_init();
+        CHECK(warn_logs > 0);
+        CHECK(timers_created == 1);
+        CHECK(shutdown_handler == NULL);
+        CHECK(gpio_configured && gpio_level == 0);
+#if CONFIG_CAPABILITIES_REGISTRY
+        CHECK(register_calls == 0 && registered == NULL);
+#endif
+        lambda_vibration_buzz(100, 100);
+        CHECK(gpio_level == 0 && !timer_storage.running);
+    } else if (test == 11) {   /* GPIO write failure during init exposes no device */
+        gpio_write_fails = true;
+        lambda_vibration_init();
+        CHECK(warn_logs > 0);
+        CHECK(timers_created == 0);
+        CHECK(shutdown_handler == NULL);
+#if CONFIG_CAPABILITIES_REGISTRY
+        CHECK(register_calls == 0 && registered == NULL);
+#endif
+        lambda_vibration_buzz(100, 100);
+        CHECK(gpio_level == -1 && !timer_storage.running);
+    } else if (test == 12) {   /* runtime GPIO write failure turns off and recovers */
+        init_ok();
+        gpio_write_fails = true;
+        int warns = warn_logs;
+#if CONFIG_CAPABILITIES_REGISTRY
+        float p = 50;
+        CHECK(registered->call(registered, 0, &p, 1, NULL) < 0);
+#else
+        lambda_vibration_buzz(100, 100);
+#endif
+        CHECK(gpio_level == 0);
+        CHECK(!timer_storage.running);
+        CHECK(warn_logs > warns);
+        gpio_write_fails = false;
+        int64_t t0 = now_us;
+        lambda_vibration_buzz(100, 100);
+        CHECK(gpio_level == 1 && timer_storage.running);
+        CHECK(timer_storage.deadline_us == (uint64_t)t0 + 100000);
+        advance_ms(100);
+        CHECK(gpio_level == 0);
+    } else if (test == 13) {   /* an old callback cannot terminate a replacement buzz */
+        init_ok();
+        int64_t t0 = now_us;
+        lambda_vibration_buzz(100, 100);
+        CHECK(timer_storage.deadline_us == (uint64_t)t0 + 100000);
+        before_callback_buzz_ms = 200;
+        run_timer();
+        CHECK(gpio_level == 1);
+        CHECK(timer_storage.running);
+        CHECK(timer_storage.deadline_us == (uint64_t)t0 + 300000);
+        CHECK(warn_logs == 0);
+        advance_ms(199);
+        CHECK(gpio_level == 1);
+        advance_ms(1);
+        CHECK(gpio_level == 0);
     }
     return 0;
 }
@@ -546,6 +614,8 @@ class LambdaVibrationConfig(unittest.TestCase):
             "CONFIG_LAMBDA_VIBRATION_ENABLE",
             "GPIO8",
             "active-high",
+            "Vibration Motor Interface",
+            "esp-mosaico",
             "vibration",
             "buzz",
             "1..1000 ms",
@@ -587,6 +657,7 @@ class LambdaVibrationHarness(unittest.TestCase):
             f"-DCONFIG_LAMBDA_VIBRATION_ENABLE=1",
             f"-DCONFIG_CAPABILITIES_REGISTRY={registry}",
             "-I", str(fake), "-I", str(COMP), "-I", str(CAP_INCLUDE),
+            *sanitizer_flags(),
             str(SOURCE), str(harness), "-o", str(exe),
         ]
         result = subprocess.run(command, capture_output=True, text=True, timeout=60)
@@ -600,14 +671,14 @@ class LambdaVibrationHarness(unittest.TestCase):
     def test_motor_behavior_with_registry(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             exe = self.build(Path(tmp), 1)
-            for case in range(9):
+            for case in range(14):
                 with self.subTest(case=case):
                     self.run_case(exe, case)
 
     def test_motor_behavior_without_registry(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             exe = self.build(Path(tmp), 0)
-            for case in (0, 1, 2, 3, 5, 6, 8, 9):
+            for case in (0, 1, 2, 3, 5, 6, 8, 9, 10, 11, 12, 13):
                 with self.subTest(case=case):
                     self.run_case(exe, case)
 
