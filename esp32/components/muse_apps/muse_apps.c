@@ -1459,6 +1459,10 @@ static void run(req_t *r)
     }
     set_running_id(s_app.id);
     s_app.from_launcher = r->o.from == MUSE_APPS_FROM_LAUNCHER;
+    /* Start each launch with an empty log so app.logs never mixes in an older run. */
+    taskENTER_CRITICAL(&s_mux);
+    s_log_head = s_log_len = 0;
+    taskEXIT_CRITICAL(&s_mux);
     s_app.started_us = esp_timer_get_time();
     s_app.frames = s_app.events = 0;
     s_app.frame_rate = s_app.on_frame ? 30 : 0;
