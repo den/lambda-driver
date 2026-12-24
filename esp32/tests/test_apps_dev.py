@@ -669,6 +669,9 @@ class BoardDevices(unittest.TestCase):
     def setUpClass(cls):
         cls.sources = {path: path.read_text() for path in sorted((MUSE / "boards").glob("*.c"))}
         cls.sources[MUSE / "board_capabilities.c"] = (MUSE / "board_capabilities.c").read_text()
+        for component in sorted((ROOT / "components").glob("lambda_*")):
+            for path in sorted(component.glob("*.c")):
+                cls.sources[path] = path.read_text()
         cls.known = {d[0]: d for d in API["devices"]["well_known"]}
         cls.devices = [(path, name, dev) for path, text in cls.sources.items()
                        for name, dev in devices_in(text).items() if name in cls.known]
@@ -690,6 +693,12 @@ class BoardDevices(unittest.TestCase):
                     self.assertEqual(got[1], want[1])
                     self.assertEqual([tuple(p) for p in got[2]], [(n, u, float(lo), float(hi)) for n, u, lo, hi in want[2]])
                     self.assertEqual(got[3], len(want[2]))
+
+    def test_fork_component_descriptors_are_validated(self):
+        fork = {path for path in self.sources if path.parent.name.startswith("lambda_")}
+        self.assertTrue(fork)
+        names = {(path.name, name) for path, name, _ in self.devices if path in fork}
+        self.assertIn(("lambda_vibration.c", "vibration"), names)
 
     def test_callbacks_dont_block(self):
         # A device's callbacks run on the app's task: no sleeping, no bus
